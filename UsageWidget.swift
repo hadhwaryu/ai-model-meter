@@ -54,64 +54,84 @@ struct UsageWidgetView: View {
                     Text("Sample").font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            weeklyDetails
+            if family == .systemSmall {
+                VStack(alignment: .leading, spacing: 6) {
+                    allowanceDetails
+                    Divider()
+                    tokenDetails
+                }
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    allowanceDetails.frame(maxWidth: .infinity, alignment: .leading)
+                    Divider()
+                    tokenDetails.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .font(.caption2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(.fill.tertiary, for: .widget)
     }
 
-    private var weeklyDetails: some View {
+    private var allowanceDetails: some View {
         let usage = entry.usage
-        let quota = usage.weeklyQuota
-        let summary = usage.reportedTokens(days: 7, ending: entry.date)
-        let quotaStale = quota.map { usage.quotaIsStale(at: entry.date, for: [$0]) } ?? false
-        let tokensStale = usage.isStale(since: usage.tokenRefresh, at: entry.date)
         return VStack(alignment: .leading, spacing: 3) {
-            Text("Weekly allowance").font(.caption.weight(.semibold))
-            if let quota {
-                HStack(spacing: 6) {
-                    QuotaBadge(quota: quota, diameter: family == .systemSmall ? 38 : 48, showsPercent: true)
+            Text("Weekly allowance").fontWeight(.semibold)
+            if let quota = usage.weeklyQuota {
+                HStack(spacing: 7) {
+                    QuotaBadge(quota: quota, diameter: family == .systemSmall ? 36 : 48, showsPercent: true)
                         .accessibilityLabel("\(quota.remaining)% remaining")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Remaining")
+                    VStack(alignment: .leading, spacing: 2) {
                         if let reset = quota.reset {
                             Text("Resets \(reset.formatted(.dateTime.month(.abbreviated).day()))")
                             Text(reset.formatted(date: .omitted, time: .shortened))
                         } else {
                             Text("Reset time unavailable")
                         }
-                        if quotaStale {
-                            Text("Quota data is stale")
+                        if usage.quotaIsStale(at: entry.date, for: [quota]) {
+                            Text("Stale allowance")
                         }
                     }
                     .foregroundStyle(.secondary)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 }
             } else {
                 Text("Allowance unavailable").foregroundStyle(.secondary)
             }
-            Spacer(minLength: 2)
-            if let summary {
+        }
+    }
+
+    private var tokenDetails: some View {
+        let usage = entry.usage
+        let stale = usage.isStale(since: usage.tokenRefresh, at: entry.date)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text("7-day tokens").fontWeight(.semibold)
+            if let summary = usage.reportedTokens(days: 7, ending: entry.date) {
                 let compactTotal = summary.total.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("7-day tokens · \(compactTotal)")
-                        .fontWeight(.semibold)
-                        .monospacedDigit()
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(compactTotal)
+                        .font(.headline.monospacedDigit())
                         .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .accessibilityLabel("7-day tokens, \(summary.total.formatted())")
-                    if summary.reportedDays < 7 || tokensStale {
-                        let coverage = summary.reportedDays < 7 ? "\(summary.reportedDays) of 7 days reported" : nil
-                        Text([coverage, tokensStale ? "Stale" : nil].compactMap { $0 }.joined(separator: " · "))
+                        .minimumScaleFactor(0.65)
+                        .accessibilityLabel("\(summary.total.formatted()) tokens")
+                    if summary.reportedDays < 7 {
+                        Text("\(summary.reportedDays)/7 days")
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .accessibilityLabel("\(summary.reportedDays) of 7 days reported")
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
+                if stale {
+                    Text("Stale token data").foregroundStyle(.secondary)
+                }
             } else {
-                Text("7-day tokens · Unavailable").foregroundStyle(.secondary)
+                Text("Unavailable").foregroundStyle(.secondary)
             }
         }
-        .font(.caption2)
+        .accessibilityElement(children: .combine)
     }
 }
 
