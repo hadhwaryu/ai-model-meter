@@ -4,9 +4,9 @@ Track your weekly Codex allowance from the macOS menu bar or desktop. Both surfa
 
 [Build and run](#build-and-run) · [Add the widget](#add-the-desktop-widget) · [Allowance colors](#low-and-critical-allowance) · [Token totals](#how-to-read-token-totals)
 
-![Small Codex Usage widget with a green 96% allowance ring, reset date and time, and a seven-day token figure of 19.5M.](docs/images/widget-compact-tokens.png)
+![Small and medium Codex Usage widgets with colored allowance rings, reset times, token totals, and 3/7-day coverage on partial totals.](docs/images/widget-compact-tokens.png)
 
-*Small widget rendered with sample data. The green ring shows weekly allowance remaining. The token count has its own line below the reset time.*
+*Small and medium widgets rendered with sample data in light and dark appearances. The small widget stacks allowance and tokens. The medium widget places them side by side.*
 
 ## Where it shows up
 
@@ -55,7 +55,7 @@ The widget abbreviates large token counts. Open the menu bar popover for the exa
 | **19.5M** | 19,513,601 |
 | **1.5B** | 1,500,000,000 |
 
-The seven-day window includes today. When some days are missing, the widget and popover add the counts Codex returned and show the coverage, such as **3 of 7 days reported**.
+The seven-day window includes today. When some days are missing, the widget and popover add the counts Codex returned and show the coverage, such as **3/7 days** on the widget.
 
 ```mermaid
 flowchart TD
@@ -106,7 +106,7 @@ The snapshot contains reported quota windows, token counts, and refresh times. I
 | --- | --- |
 | **Allowance unavailable** | The widget has no reported weekly allowance. Open the menu bar badge and refresh. If allowance data is still missing, check that the Codex CLI is signed in. The app looks on its PATH, in standard Homebrew locations, and inside the ChatGPT app bundle. |
 | **Quota data is stale** | The last quota refresh was at least ten minutes ago or the reported reset passed after that refresh. Keep the menu bar app running and refresh it from the popover. macOS schedules the widget redraw. |
-| **7-day tokens · Unavailable** | Codex returned no usable token counts during the seven-day window. Refresh from the popover to check for new data. |
+| **Unavailable** under **7-day tokens** | Codex returned no usable token counts during the seven-day window. Refresh from the popover to check for new data. |
 
 ## Run the model checks
 
