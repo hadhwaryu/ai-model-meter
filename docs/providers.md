@@ -6,26 +6,32 @@ The menu bar app checks supported installations during refresh. A desktop app ca
 | --- | --- | --- |
 | Codex | Codex app server plan type | Reported windows and reset timestamps |
 | Claude Code | Signed-in `claude auth status --json` subscription type, when available | Optional status line below |
-| Cursor | `cursor-agent about --format json` subscription tier, when available | Check [Cursor usage](https://cursor.com/settings). No personal allowance feed was verified. |
+| Grok Build | `cursor-agent about --format json` subscription tier, when available | Check [Grok Build usage](https://grok.com/dashboard/usage). No personal allowance feed was verified. |
 
-For Claude Code and Cursor, the helper looks for `claude` and `cursor-agent` in the bin directories under `~/.local`, `/opt/homebrew` and `/usr/local`. Unrecognized or missing tiers remain unavailable. A reported plan alone never supplies a percentage or a reset date.
+For Claude Code and Grok Build, the helper looks for `claude` and `cursor-agent` in the bin directories under `~/.local`, `/opt/homebrew` and `/usr/local`. Unrecognized or missing tiers remain unavailable. A reported plan alone never supplies a percentage or a reset date.
+
+## Connect a provider
+
+- **Codex** — Sign in with the CLI bundled in ChatGPT or a supported [native CLI installation](../README.md#troubleshooting). Choose **Refresh**.
+- **Claude** — Use the status line below for Claude Code or connect the [Brave dashboard](../README.md#optional-brave-dashboard-support).
+- **Grok Build** — Connect the [Grok dashboard in Brave](../README.md#optional-brave-dashboard-support) for shared limits and Grok Build token counts. A Grok Build CLI plan alone cannot fill the ring.
 
 ## Optional Claude Code limits
 
-For **one default Claude Code profile** only. The app never changes Claude settings. To forward [Claude Code status line data](https://code.claude.com/docs/en/statusline), pass a copy of the status line JSON on standard input to the following command. Both examples assume you installed the app in `~/Applications`. Adjust the path if you installed it elsewhere.
+For **one default Claude Code profile** only. The app never changes Claude settings. To forward [Claude Code status line data](https://code.claude.com/docs/en/statusline), pass a copy of the status line JSON on standard input to the following command. Both examples assume an installation in `/Applications`. Adjust the path if you installed elsewhere. Replace any previous system Python forwarding command when upgrading.
 
 ```sh
-/usr/bin/python3 -I -S "$HOME/Applications/AI Model Meter.app/Contents/Resources/check-usage.py" --claude-statusline
+"/Applications/AI Model Meter.app/Contents/MacOS/MeterHelper" check-usage --claude-statusline
 ```
 
 If you already have a status line script, you can insert this command before it reads stdin, using macOS Bash or Zsh. It forwards the input to your existing script, which still controls the displayed text.
 
 ```sh
-exec 0< <(tee >(/usr/bin/python3 -I -S "$HOME/Applications/AI Model Meter.app/Contents/Resources/check-usage.py" --claude-statusline))
+exec 0< <(tee >("/Applications/AI Model Meter.app/Contents/MacOS/MeterHelper" check-usage --claude-statusline))
 ```
 
 Validated rate limits, a receipt timestamp and a SHA-256 fingerprint of the signed-in email and organization ID are written to the private file `~/Library/Application Support/Codex Usage Monitor/claude-limits.json`. The helper ignores custom Claude configuration directories. It does not read conversation files. Status line data does not identify an account. The helper checks the default CLI login on receipt and again on refresh. Missing or mismatched identities suppress cached limits. The fingerprint is a local account identifier, not encryption. Close old sessions before switching accounts because a running session can still send fresh samples for its original login. Remove the forwarding command to disconnect.
 
 When available, the helper accepts five-hour and seven-day limits and a gateway spend limit with a reported daily, weekly or monthly period. It rounds fractional consumption up to a whole percent. Reset dates come from the provider. Refreshing the menu reads the latest sample without extending its lifetime. A status line refresh is not proof of an active conversation.
 
-Tested the CLI command shapes with Claude Code 2.1.330 and Cursor Agent 2026.10.01-e373342. Limits were tested with synthetic inputs. No live Claude status line was configured.
+Tested the CLI command shapes with Claude Code 2.1.330 and `cursor-agent` 2026.10.01-e373342. Limits were tested with synthetic inputs. No live Claude status line was configured.

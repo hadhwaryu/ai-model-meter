@@ -38,7 +38,7 @@ async function refresh() {
     const result = await chrome.runtime.sendNativeMessage(host, sample);
     await chrome.action.setBadgeText({text: result.ok ? '' : '!'});
     const status = result.ok ? 'Updated ' + new Date().toLocaleTimeString() :
-      (x?.missing ? 'Cursor: ' + x.missing : y?.missing ? 'Build: ' + y.missing : 'Reports inconsistent');
+      (x?.missing ? 'Grok Build desktop: ' + x.missing : y?.missing ? 'Grok Build terminal: ' + y.missing : 'Reports inconsistent');
     grokStatus = 'Grok: ' + status;
     await showStatus();
     if (!result.ok) await chrome.alarms.clear('usage');

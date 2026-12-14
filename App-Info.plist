@@ -4,10 +4,11 @@
     <key>CFBundleIdentifier</key><string>local.codex-usage-monitor</string>
     <key>CFBundleName</key><string>AI Model Meter</string>
     <key>CFBundleDisplayName</key><string>AI Model Meter</string>
+    <key>CFBundleIconFile</key><string>Meter.icns</string>
     <key>CFBundleExecutable</key><string>AIModelMeter</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>CFBundleVersion</key><string>18</string>
+    <key>CFBundleVersion</key><string>20</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
 </dict></plist>

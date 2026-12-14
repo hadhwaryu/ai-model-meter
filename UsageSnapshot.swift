@@ -207,6 +207,8 @@ struct ProviderReading: Codable {
     var cliPlan: String?
 
     var displayName: String {
+        // Keep the original identifier for saved pins, activity and dashboard snapshots.
+        let name = self.name == "Cursor" ? "Grok Build" : self.name
         if let plan, !plan.isEmpty { return "\(name) (\(plan))" }
         if source != "Brave", cursorTokens == nil, let cliPlan, !cliPlan.isEmpty { return "\(name) (\(cliPlan))" }
         return name

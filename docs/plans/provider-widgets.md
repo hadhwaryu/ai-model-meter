@@ -8,7 +8,7 @@ The user requested publication and merge into main of the approved provider widg
 
 ## Build 16 delivery
 
-The user requested dashboard subscription labels for Cursor and Claude, consistent labels across the menu and widgets, and only Compact and Expanded Overview in the gallery. The subsequent direct request authorizes publication and eligible merge into main for these changes. Preserve the activity and single-provider fixes from PR 13. Exclude local bundles, account data and screenshots.
+The user requested dashboard subscription labels for Grok Build and Claude, consistent labels across the menu and widgets, and only Compact and Expanded Overview in the gallery. The subsequent direct request authorizes publication and eligible merge into main for these changes. Preserve the activity and single-provider fixes from PR 13. Exclude local bundles, account data and screenshots.
 
 - Check known, unknown and expired plan badges with Swift, Node and Python bridge tests. Dashboard plans take precedence. Keep local CLI and browser accounts distinct.
 - Keep ProviderOverview at medium and large sizes. Run gallery registration, preview and switching tests. Verify the signed build, dashboard upgrade, release tests and secret scans.

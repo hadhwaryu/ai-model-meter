@@ -3,12 +3,12 @@ import SwiftUI
 import WidgetKit
 
 enum UsageReader {
-    static func read<T: Decodable>(_ name: String, python: String = "/usr/bin/python3") -> T? {
-        guard let script = Bundle.main.url(forResource: name, withExtension: "py") else { return nil }
+    static func read<T: Decodable>(_ name: String) -> T? {
+        guard let helper = Bundle.main.url(forAuxiliaryExecutable: "MeterHelper") else { return nil }
         let process = Process()
         let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: python)
-        process.arguments = ["-I", "-S", script.path]
+        process.executableURL = helper
+        process.arguments = [name]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         do {
@@ -38,6 +38,16 @@ final class UsageStore: ObservableObject {
     @Published private(set) var pin = UserDefaults.standard.string(forKey: "pinnedProvider")
     var readings: [ProviderReading] { usage.readings(at: now) }
     var focus: ProviderReading? { usage.focus(at: now) }
+
+    var setupHint: String? {
+        guard !refreshing, !syncFailed, focus?.primary == nil else { return nil }
+        switch focus?.name {
+        case "Cursor": return "Connect the Grok dashboard in Brave to see its shared allowance here."
+        case "Claude": return "Connect the Claude Code status line or the Claude dashboard in Brave to see limits."
+        case "Codex": return "Check your Codex CLI sign-in, then choose Refresh. Some plans omit limits."
+        default: return "Sign in to a supported provider, then choose Refresh. Select a provider for setup tips."
+        }
+    }
 
     #if SWITCH_TEST
     init(fixture: UsageSnapshot, url: URL, reload: @escaping () -> Void) {
@@ -70,9 +80,7 @@ final class UsageStore: ObservableObject {
         refreshing = true
         defer { refreshing = false }
         async let local = Task.detached(priority: .utility) { () -> MonthlyUsage? in
-            let python = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
-                .first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/usr/bin/python3"
-            return UsageReader.read("monthly", python: python)
+            return UsageReader.read("monthly")
         }.value
         let result: LiveUsage? = await Task.detached(priority: .utility) { UsageReader.read("check-usage") }.value
         let report = await local
@@ -243,6 +251,12 @@ struct UsageDetail: View {
                     else { Text("No recent usage detected") }
                 }.foregroundStyle(.secondary).font(.caption)
             }
+            if let hint = store.setupHint, !settings {
+                Text(hint).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Link("Provider setup", destination: URL(string: "https://github.com/hadhwaryu/ai-model-meter/blob/main/docs/providers.md")!)
+                    .font(.caption).foregroundStyle(Color.accentColor).underline()
+            }
             Divider()
             if settings {
                 Toggle("Show recent usage in menu", isOn: $showRecent)
@@ -271,7 +285,7 @@ struct UsageDetail: View {
                 Image(systemName: "checkmark").opacity(store.pin == name ? 1 : 0).frame(width: 14)
                 if let name { ProviderMark(name: name) }
                 else { Image(systemName: "shuffle").frame(width: 17) }
-                Text(store.readings.first { $0.name == name }?.displayName ?? name ?? "Automatic")
+                Text(store.readings.first { $0.name == name }?.displayName ?? name.map { ProviderReading(name: $0).displayName } ?? "Automatic")
                 Spacer()
             }.frame(height: 21).contentShape(Rectangle())
         }.accessibilityAddTraits(store.pin == name ? .isSelected : [])

@@ -113,17 +113,49 @@ struct ProviderMark: View {
                     }
                 }.foregroundStyle(monochrome ? Color.primary : .orange)
             case "Cursor":
+                // Grok mark from https://grok.com/build, centered from its 34 × 32 viewBox.
                 Path { path in
-                    path.move(to: CGPoint(x: 12, y: 1))
-                    for point in [CGPoint(x: 22, y: 6), CGPoint(x: 22, y: 18), CGPoint(x: 12, y: 23),
-                                  CGPoint(x: 2, y: 18), CGPoint(x: 2, y: 6)] { path.addLine(to: point) }
+                    path.move(to: CGPoint(x: 9.440, y: 15.205))
+                    path.addLine(to: CGPoint(x: 17.263, y: 9.424))
+                    path.addCurve(to: CGPoint(x: 18.377, y: 9.691),
+                                  control1: CGPoint(x: 17.646, y: 9.141), control2: CGPoint(x: 18.194, y: 9.251))
+                    path.addCurve(to: CGPoint(x: 16.996, y: 16.719),
+                                  control1: CGPoint(x: 19.339, y: 12.013), control2: CGPoint(x: 18.909, y: 14.803))
+                    path.addCurve(to: CGPoint(x: 9.987, y: 18.098),
+                                  control1: CGPoint(x: 15.082, y: 18.635), control2: CGPoint(x: 12.420, y: 19.055))
+                    path.addLine(to: CGPoint(x: 7.328, y: 19.330))
+                    path.addCurve(to: CGPoint(x: 18.664, y: 18.395),
+                                  control1: CGPoint(x: 11.141, y: 21.939), control2: CGPoint(x: 15.771, y: 21.294))
+                    path.addCurve(to: CGPoint(x: 21.005, y: 10.142),
+                                  control1: CGPoint(x: 20.959, y: 16.098), control2: CGPoint(x: 21.670, y: 12.966))
+                    path.addLine(to: CGPoint(x: 21.011, y: 10.148))
+                    path.addCurve(to: CGPoint(x: 23.708, y: 0.949),
+                                  control1: CGPoint(x: 20.047, y: 5.999), control2: CGPoint(x: 21.248, y: 4.340))
+                    path.addCurve(to: CGPoint(x: 23.882, y: 0.706),
+                                  control1: CGPoint(x: 23.766, y: 0.869), control2: CGPoint(x: 23.824, y: 0.788))
+                    path.addLine(to: CGPoint(x: 20.646, y: 3.946))
+                    path.addLine(to: CGPoint(x: 20.646, y: 3.936))
+                    path.addLine(to: CGPoint(x: 9.438, y: 15.207))
                     path.closeSubpath()
-                    path.move(to: CGPoint(x: 2, y: 6))
-                    path.addLine(to: CGPoint(x: 12, y: 12))
-                    path.addLine(to: CGPoint(x: 22, y: 6))
-                    path.addLine(to: CGPoint(x: 12, y: 23))
-                    path.addLine(to: CGPoint(x: 12, y: 12))
-                }.stroke(style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                    path.move(to: CGPoint(x: 7.826, y: 16.610))
+                    path.addCurve(to: CGPoint(x: 7.896, y: 7.607),
+                                  control1: CGPoint(x: 5.089, y: 13.993), control2: CGPoint(x: 5.561, y: 9.942))
+                    path.addCurve(to: CGPoint(x: 14.921, y: 6.210),
+                                  control1: CGPoint(x: 9.623, y: 5.878), control2: CGPoint(x: 12.452, y: 5.172))
+                    path.addLine(to: CGPoint(x: 17.574, y: 4.983))
+                    path.addCurve(to: CGPoint(x: 15.781, y: 4.004),
+                                  control1: CGPoint(x: 17.096, y: 4.638), control2: CGPoint(x: 16.483, y: 4.266))
+                    path.addCurve(to: CGPoint(x: 6.220, y: 5.930),
+                                  control1: CGPoint(x: 12.604, y: 2.696), control2: CGPoint(x: 8.802, y: 3.347))
+                    path.addCurve(to: CGPoint(x: 4.296, y: 15.503),
+                                  control1: CGPoint(x: 3.736, y: 8.417), control2: CGPoint(x: 2.955, y: 12.240))
+                    path.addCurve(to: CGPoint(x: 2.001, y: 21.407),
+                                  control1: CGPoint(x: 5.298, y: 17.941), control2: CGPoint(x: 3.656, y: 19.666))
+                    path.addCurve(to: CGPoint(x: 0.353, y: 23.294),
+                                  control1: CGPoint(x: 1.415, y: 22.024), control2: CGPoint(x: 0.827, y: 22.641))
+                    path.addLine(to: CGPoint(x: 7.824, y: 16.612))
+                    path.closeSubpath()
+                }.fill()
             default:
                 Image(systemName: "chart.pie").font(.title2)
             }
