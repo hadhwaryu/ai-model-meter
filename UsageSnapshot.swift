@@ -271,9 +271,9 @@ struct ActivityHistory {
                     }
                 }
                 // Shared Grok pool movement alone cannot identify Cursor activity.
-                let newLocalEvent = latest.map { $0 > (events[name]?.last ?? .distantPast) } ?? false
-                if tokenIncrease || (quotaIncrease && reading.cursorTokens == nil && !newLocalEvent) {
-                    latest = min(now, reading.observedAt.map(Date.init(timeIntervalSince1970:)) ?? now)
+                if tokenIncrease || (quotaIncrease && reading.cursorTokens == nil) {
+                    let observed = reading.observedAt.map(Date.init(timeIntervalSince1970:)) ?? now
+                    latest = max(latest ?? .distantPast, min(now, observed))
                 }
             }
             if let latest, latest > (events[name]?.last ?? .distantPast), latest <= now {

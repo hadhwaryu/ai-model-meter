@@ -208,3 +208,8 @@ remoteActivity.observe([baseline], at: tick, monthly: oldLogs)
 precondition(!remoteActivity.recent("Codex", at: tick))
 remoteActivity.observe([increased], at: boundary, monthly: oldLogs)
 precondition(remoteActivity.latest["Codex"] == boundary, "Old local logs must not mask a fresh quota increase")
+
+var recoveredLogs = ActivityHistory()
+recoveredLogs.observe([baseline], at: tick)
+recoveredLogs.observe([increased], at: boundary, monthly: oldLogs)
+precondition(recoveredLogs.latest["Codex"] == boundary, "Recovered older logs must not mask a fresh increase")

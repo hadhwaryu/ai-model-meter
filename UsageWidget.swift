@@ -102,10 +102,10 @@ extension UsageEntry {
 
     func columns(for mode: RingMode) -> [RingColumn] {
         let providers = usage.readings(at: date)
-        if mode == .overview, providers.count > 1 || providers.first?.name != focusName {
+        if mode == .overview, providers.count > 1 {
             return providers.prefix(3).map { RingColumn(name: $0.name, displayName: $0.displayName, quota: $0.primary) }
         }
-        guard let focus = usage.focus(at: date) else { return [] }
+        guard let focus = mode == .overview ? providers.first : usage.focus(at: date) else { return [] }
         var windows = focus.quotas.filter { $0.meter == nil || $0.meter == "Spend" }
         if mode == .detail, let primary = focus.primary, let index = windows.firstIndex(of: primary) {
             windows.insert(windows.remove(at: index), at: 0)

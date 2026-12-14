@@ -88,6 +88,10 @@ enum WidgetChecks {
         usage.pinnedName = nil
         usage.providers = [codex]
         let solo = UsageEntry(date: now, usage: usage)
+        var absentPin = usage
+        absentPin.pinnedName = "Claude"
+        let independent = UsageEntry(date: now, usage: absentPin)
+        precondition(independent.overviewCards.map(\.quota) == [daily, weekly], "Overview follows detected providers even when a pin is missing")
         precondition(solo.columns(for: .overview).compactMap(\.quota) == [daily, weekly])
         precondition(solo.overviewCards.map(\.quota) == [daily, weekly])
         try draw(solo, .overview, "solo-expanded", large: true)
