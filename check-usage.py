@@ -71,6 +71,65 @@ def codex_plan(limits):
     return None
 
 
+def quota_fields(limits):
+    if not isinstance(limits, dict) or "rateLimits" not in limits:
+        return {}
+    default = limits["rateLimits"] or {}
+    if not isinstance(default, dict):
+        return {}
+    limit_id = default.get("limitId") or "codex"
+    if not isinstance(limit_id, str):
+        return {}
+    meters = limits.get("rateLimitsByLimitId") or {limit_id: default}
+    if not isinstance(meters, dict):
+        return {}
+    quotas = []
+    for key, meter in sorted(meters.items(), key=lambda item: (item[0] != "codex", item[0])):
+        if not isinstance(meter, dict):
+            return {}
+        for slot in ("primary", "secondary"):
+            window = meter.get(slot)
+            if window is None:
+                continue
+            if not isinstance(window, dict):
+                return {}
+            used = window.get("usedPercent")
+            if type(used) not in (int, float) or not 0 <= used <= 100 or int(used) != used:
+                return {}
+            duration = window.get("windowDurationMins")
+            reset = window.get("resetsAt")
+            if duration is not None and (type(duration) is not int or not 0 <= duration < 2**63):
+                return {}
+            if reset is not None and (type(reset) not in (float, int) or not 0 <= reset < 2**63):
+                return {}
+            if meter.get("limitName") is not None and not isinstance(meter["limitName"], str):
+                return {}
+            quotas.append({
+                "usedPercent": int(used),
+                "windowDurationMins": duration,
+                "resetsAt": reset,
+                "meter": (meter.get("limitName") or key) if key != "codex" else None,
+            })
+    return {"planType": codex_plan(limits), "quotas": quotas}
+
+
+def token_fields(usage):
+    if not isinstance(usage, dict):
+        return {}
+    buckets = usage.get("dailyUsageBuckets")
+    if not isinstance(buckets, list):
+        return {}
+    counts = []
+    for bucket in buckets:
+        if not isinstance(bucket, dict) or not isinstance(bucket.get("startDate"), str):
+            return {}
+        tokens = bucket.get("tokens")
+        if type(tokens) is not int or not 0 <= tokens < 2**63:
+            return {}
+        counts.append({"startDate": bucket["startDate"], "tokens": tokens})
+    return {"buckets": counts}
+
+
 def read_usage(executable):
     with subprocess.Popen(
         [executable, "app-server", "--listen", "stdio://"],
@@ -84,7 +143,7 @@ def read_usage(executable):
                 for line in server.stdout:
                     try:
                         messages.put(json.loads(line))
-                    except json.JSONDecodeError:
+                    except (ValueError, RecursionError):
                         continue
             finally:
                 messages.put(None)
@@ -110,7 +169,7 @@ def read_usage(executable):
                     break
                 if message is None:
                     break
-                if isinstance(message, dict) and message.get("id") in pending:
+                if isinstance(message, dict) and type(message.get("id")) is int and message["id"] in pending:
                     request_id = message["id"]
                     replies[request_id] = message.get("result")
                     pending.remove(request_id)
@@ -126,25 +185,10 @@ def read_usage(executable):
             send("account/rateLimits/read", 2)
             send("account/usage/read", 3)
             replies = receive_until({2, 3}, deadline)
-            result = {}
-            limits = replies.get(2)
-            if limits is not None and "rateLimits" in limits:
-                default = limits["rateLimits"] or {}
-                meters = limits.get("rateLimitsByLimitId") or {default.get("limitId") or "codex": default}
-                result["planType"] = codex_plan(limits)
-                result["quotas"] = []
-                for key, meter in sorted(meters.items(), key=lambda item: (item[0] != "codex", item[0])):
-                    for slot in ("primary", "secondary"):
-                        if window := meter.get(slot):
-                            result["quotas"].append({
-                                "usedPercent": window["usedPercent"],
-                                "windowDurationMins": window.get("windowDurationMins"),
-                                "resetsAt": window.get("resetsAt"),
-                                "meter": (meter.get("limitName") or key) if key != "codex" else None,
-                            })
-            usage = replies.get(3)
-            if usage is not None and isinstance(usage.get("dailyUsageBuckets"), list):
-                result["buckets"] = usage["dailyUsageBuckets"]
+            # The two requests succeed independently. Only publish a plan with
+            # a complete quota response, even if a later window is malformed.
+            result = quota_fields(replies.get(2))
+            result.update(token_fields(replies.get(3)))
             return result
         finally:
             if server.poll() is None:
