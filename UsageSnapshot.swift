@@ -208,7 +208,7 @@ struct ProviderReading: Codable {
 
     var displayName: String {
         if let plan, !plan.isEmpty { return "\(name) (\(plan))" }
-        if let cliPlan, !cliPlan.isEmpty { return "\(name) (CLI \(cliPlan))" }
+        if source != "Brave", cursorTokens == nil, let cliPlan, !cliPlan.isEmpty { return "\(name) (\(cliPlan))" }
         return name
     }
 
@@ -227,6 +227,8 @@ extension UsageSnapshot {
             var reading = source
             let age = timestamp - (source.observedAt ?? lastSuccess.timeIntervalSince1970)
             if (source.cursorTokens != nil || source.source == "Brave") && !(0..<600).contains(age) {
+                reading.plan = nil
+                reading.cliPlan = nil
                 reading.cursorTokens = nil
                 reading.buildTokens = nil
                 reading.dashboardUnavailable = true

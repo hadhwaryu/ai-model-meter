@@ -197,7 +197,14 @@ precondition(tracking.latest["Cursor"] == boundary)
 
 precondition(claude.displayName == "Claude (Pro)")
 precondition(ProviderReading(name: "Cursor", cursorTokens: 1).displayName == "Cursor")
-precondition(ProviderReading(name: "Claude", source: "Brave", cliPlan: "Pro").displayName == "Claude (CLI Pro)")
+precondition(ProviderReading(name: "Claude", source: "Brave", cliPlan: "Pro").displayName == "Claude")
+var dashboardPlan = UsageSnapshot(lastSuccess: now)
+dashboardPlan.providers = [ProviderReading(name: "Cursor", plan: "Super", observedAt: stamp - 590, cursorTokens: 5)]
+precondition(dashboardPlan.readings(at: now).first?.displayName == "Cursor (Super)")
+precondition(dashboardPlan.readings(at: now.addingTimeInterval(11)).first?.displayName == "Cursor")
+dashboardPlan.providers = [ProviderReading(name: "Claude", plan: "Pro", observedAt: stamp - 590, source: "Brave", cliPlan: "Max")]
+precondition(dashboardPlan.readings(at: now).first?.displayName == "Claude (Pro)")
+precondition(dashboardPlan.readings(at: now.addingTimeInterval(11)).first?.displayName == "Claude")
 
 var remoteActivity = ActivityHistory()
 let oldLogs = MonthlyUsage(month: "2026-12", codex: 250, codexLast: tick.addingTimeInterval(-86400).timeIntervalSince1970)
@@ -213,3 +220,5 @@ var recoveredLogs = ActivityHistory()
 recoveredLogs.observe([baseline], at: tick)
 recoveredLogs.observe([increased], at: boundary, monthly: oldLogs)
 precondition(recoveredLogs.latest["Codex"] == boundary, "Recovered older logs must not mask a fresh increase")
+precondition(ProviderReading(name: "Cursor", cursorTokens: 15, cliPlan: "Pro").displayName == "Cursor")
+precondition(ProviderReading(name: "Cursor", plan: "Super", cursorTokens: 15, cliPlan: "Pro").displayName == "Cursor (Super)")

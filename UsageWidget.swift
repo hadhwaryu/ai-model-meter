@@ -44,16 +44,6 @@ struct UsageTimeline: TimelineProvider {
     }
 }
 
-struct UsageWidgetView: View {
-    let entry: UsageEntry
-    @Environment(\.widgetFamily) private var family
-
-    var body: some View {
-        ProviderRings(entry: entry, mode: family == .systemSmall ? .single : .detail)
-            .containerBackground(.fill.tertiary, for: .widget)
-    }
-}
-
 enum RingMode {
     case single, detail, overview
 
@@ -312,75 +302,26 @@ struct ProviderRings: View {
     }
 }
 
-private struct RingContent: View {
-    let entry: UsageEntry
-    let mode: RingMode
-    @Environment(\.widgetFamily) private var family
-
-    var body: some View {
-        ProviderRings(entry: entry, mode: mode, expanded: family == .systemLarge)
-            .containerBackground(.fill.tertiary, for: .widget)
-    }
-}
-
-private protocol RingWidget: Widget {
-    var mode: RingMode { get }
-    var kind: String { get }
-    var title: String { get }
-    var summary: String { get }
-}
-
-extension RingWidget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: UsageTimeline()) { entry in
-            RingContent(entry: entry, mode: mode)
-        }
-        .configurationDisplayName(title)
-        .description(summary)
-        .supportedFamilies(mode.families)
-    }
-}
-
-private struct SingleWidget: RingWidget {
-    let mode = RingMode.single
-    let kind = "ProviderSingle"
-    let title = "Single"
-    let summary = "The menu bar provider’s primary allowance and reset."
-}
-
-private struct DetailWidget: RingWidget {
-    let mode = RingMode.detail
-    let kind = "ProviderDetail"
-    let title = "Detailed"
-    let summary = "Compare up to three allowance windows for the menu bar provider."
-}
-
-private struct OverviewWidget: RingWidget {
-    let mode = RingMode.overview
-    let kind = "ProviderOverview"
-    let title = "Overview"
-    let summary = "Compare monthly tokens, recent usage and remaining allowances. Expand for resets."
-}
-
 #if !WIDGET_PREVIEW
 @main
 #endif
-struct CodexUsageWidgets: WidgetBundle {
-    var body: some Widget {
-        CodexUsageWidget()
-        SingleWidget()
-        DetailWidget()
-        OverviewWidget()
+struct OverviewWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ProviderOverview", provider: UsageTimeline()) { entry in
+            OverviewContent(entry: entry)
+        }
+        .configurationDisplayName("Overview")
+        .description("Compare providers in Compact or choose Expanded for reset details.")
+        .supportedFamilies(RingMode.overview.families)
     }
 }
 
-struct CodexUsageWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "CodexUsageWidget", provider: UsageTimeline()) { entry in
-            UsageWidgetView(entry: entry)
-        }
-        .configurationDisplayName("Codex Usage")
-        .description("Follow the menu selection in a small or detailed widget.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+private struct OverviewContent: View {
+    let entry: UsageEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        ProviderRings(entry: entry, mode: .overview, expanded: family == .systemLarge)
+            .containerBackground(.fill.tertiary, for: .widget)
     }
 }

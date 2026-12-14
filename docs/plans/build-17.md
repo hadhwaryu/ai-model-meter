@@ -1,0 +1,5 @@
+# Build 17 release
+User approved integration, desktop verification, branch push and squash merge into main, then checking installed parity. Keep both PR 13 regressions covered. Exclude personal usage, browser profiles, keys other than public extension identity, and installed binaries.
+1. Collector worker owns check-usage.py and Tests/test_dashboards.py. Integrate validated Brave cache readings alongside independent CLI feeds. Test fresh, malformed, stale and unavailable reports with synthetic fixtures.
+2. Lead owns remaining changes. Carry forward plan labels, stale handling and Overview-only registration from Build 16. Verify the two main regression cases plus gallery, selection, registration, clean build, signed app, release and secret scans. Bundle dashboard sources and opt-in Brave setup without relying on a previous installation.
+3. Check live menu and both desktop widgets, secure rollback, obtain independent review, push, verify CI, squash merge and compare installed resources with the merged tree.

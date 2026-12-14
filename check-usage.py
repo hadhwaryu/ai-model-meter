@@ -1,4 +1,5 @@
 """Read provider plan and allowance data through trusted local CLIs."""
+from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -199,6 +200,101 @@ HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
 LIMITS = HOME / "Library/Application Support/Codex Usage Monitor/claude-limits.json"
 
 
+GROK = LIMITS.with_name("grok.json")
+
+
+def grok_reading(data, now):
+    if not isinstance(data, dict):
+        return None
+    stamp = data.get("observedAt")
+    if type(stamp) not in (int, float) or not now - 600 < stamp <= now:
+        return None
+    for key, maximum in (("cursor", 2**53-1), ("build", 2**53-1), ("used", 100)):
+        if type(data.get(key)) is not int or not 0 <= data[key] <= maximum:
+            return None
+    try:
+        reset = datetime.strptime(data["reset"], "%b %d, %Y").replace(tzinfo=timezone.utc)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not -86400 < reset.timestamp() - now <= 8 * 86400:
+        return None
+    plan = data.get("plan")
+    plans = ("Free", "Hobby", "Pro", "Pro+", "Super", "Ultra", "Teams", "Business", "Enterprise")
+    month = time.strftime("%Y-%m", time.gmtime(stamp))
+    return dict(observedAt=stamp, cursorTokens=data["cursor"], buildTokens=data["build"],
+                plan=plan if plan in plans else None,
+                tokenMonth=month if data.get("month") == month else None,
+                quotas=[dict(meter="Grok shared", windowDurationMins=10080,
+                             usedPercent=data["used"], resetDay=reset.strftime("%b %d, %Y UTC"))])
+
+
+CLAUDE_DASHBOARD = LIMITS.with_name("claude-dashboard.json")
+
+
+def claude_dashboard(data, now):
+    if not isinstance(data, dict):
+        return None
+    stamp = data.get("observedAt")
+    limits = data.get("claude")
+    if (type(stamp) not in (int, float) or not now - 600 < stamp <= now
+            or not isinstance(limits, dict) or set(limits) != {"five_hour", "seven_day"}):
+        return None
+    quotas = []
+    for name, minutes in (("five_hour", 300), ("seven_day", 10080)):
+        value = limits[name]
+        if not isinstance(value, dict) or set(value) - {"used_percentage", "resets_at"}:
+            return None
+        used = value.get("used_percentage")
+        reset = value.get("resets_at")
+        if type(used) is not int or not 0 <= used <= 100:
+            return None
+        if reset is not None:
+            if type(reset) is not int or reset > stamp + minutes * 60 + 3600:
+                return None
+            if reset <= now:
+                continue
+        quotas.append(dict(usedPercent=used, windowDurationMins=minutes, resetsAt=reset))
+    if quotas:
+        plan = data.get("plan")
+        plans = ("Free", "Pro", "Max", "Max 5x", "Max 20x", "Team", "Enterprise")
+        return dict(observedAt=stamp, quotas=quotas, source="Brave",
+                    plan=plan if plan in plans else None)
+
+
+def merge_dashboard(rows, name, report):
+    if not report:
+        return
+    row = next((p for p in rows if p["name"] == name), None)
+    if row is None:
+        row = {"name": name, "quotas": []}
+        rows.append(row)
+    if report.get("dashboardUnavailable"):
+        if row["quotas"]:
+            return
+    elif "plan" in row:
+        # Browser and CLI accounts can differ.
+        row["cliPlan"] = row.pop("plan")
+    row.update(report)
+
+
+def read_dashboard(path, parse):
+    try:
+        directory = path.parent.lstat()
+        if (not stat.S_ISDIR(directory.st_mode) or directory.st_uid != os.getuid()
+                or directory.st_mode & 0o077):
+            return {"dashboardUnavailable": True}
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:
+            info = os.fstat(f.fileno())
+            if (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                    and not info.st_mode & 0o077 and info.st_size <= 1024):
+                return parse(json.load(f), time.time()) or {"dashboardUnavailable": True}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {"dashboardUnavailable": True}
+
+
 def find_agent(name):
     for prefix in (HOME / ".local", Path("/opt/homebrew"), Path("/usr/local")):
         target = trusted_executable(prefix / "bin" / name, prefix)
@@ -362,4 +458,6 @@ if __name__ == "__main__":
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         result = {}
     result["providers"] = discover(bool(executable))
+    merge_dashboard(result["providers"], "Claude", read_dashboard(CLAUDE_DASHBOARD, claude_dashboard))
+    merge_dashboard(result["providers"], "Cursor", read_dashboard(GROK, grok_reading))
     json.dump(result, sys.stdout)

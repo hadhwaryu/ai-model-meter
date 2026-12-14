@@ -9,7 +9,7 @@ cd "$fixture"
 export PATH="$fixture:$PATH" TRACE="$fixture/trace"
 unset APPLE_SIGNING_IDENTITY APPLE_NOTARY_PROFILE
 cat > build.sh <<'BUILD'
-mkdir -p "$1/Codex Usage.app/Contents/PlugIns/CodexUsageWidget.appex"
+mkdir -p "$1/AI Usage.app/Contents/PlugIns/CodexUsageWidget.appex"
 BUILD
 cat > mock <<'MOCK'
 #!/bin/bash

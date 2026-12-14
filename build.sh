@@ -2,12 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 build_dir="${1:-$PWD/build}"
-app="$build_dir/Codex Usage.app"
+app="$build_dir/AI Usage.app"
 mac="$app/Contents/MacOS"
 resources="$app/Contents/Resources"
 mkdir -p "$mac" "$resources" "$build_dir/modules"
 cp App-Info.plist "$app/Contents/Info.plist"
-cp check-usage.py monthly.py "$resources/"
+cp monthly.py "$resources/"
+/usr/bin/python3 -I -S Dashboard/package.py "$resources"
 arch="$(uname -m)"
 swiftc -target "$arch-apple-macos14.0" -module-cache-path "$build_dir/modules" \
     UsageSnapshot.swift QuotaRing.swift CodexUsage.swift -o "$mac/CodexUsage"

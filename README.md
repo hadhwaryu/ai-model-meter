@@ -1,4 +1,4 @@
-# Codex Usage for macOS
+# AI Usage for macOS
 
 The menu bar shows the selected provider’s symbol and remaining allowance. Click to switch providers, refresh, change the activity label or check the running version and build.
 
@@ -6,9 +6,9 @@ The menu bar shows the selected provider’s symbol and remaining allowance. Cli
 
 ## Choose what to track
 
-Existing small and medium placements follow the menu as Single and Detailed. Add **Single** for one ring, **Detailed** for up to three limits, or **Overview** for a stable column per detected provider. Overview expands to show limits when there is just one provider. The percentage is the allowance left. Each reset is shown in local time. A dotted ring means the provider did not supply a usable limit.
+Choose **Overview** in Compact (medium) or Expanded (large). The percentage is the allowance left. Each reset is shown in local time. A dotted ring means the provider did not supply a usable limit.
 
-Overview outlines the selected provider. A mint background and green dot mark usage detected within five minutes. WidgetKit may pause the pulse. The large Overview adds reset details. Gray means no recent increase was detected. Red means the allowance is unavailable. Choose a provider to pin it for the menu, Single and Detailed. Choose **Automatic** to follow recent increases in reported consumption. The app favors providers with usable quotas, then the latest increase within five minutes, then the number of polling intervals with increases over the past week while running. The latest activity timestamps are shared with the widget. This detects changes between checks, not individual messages or live sessions. Codex keeps its weekly ring when available. Hover over the icon to check for another low allowance.
+Overview outlines the selected provider. A mint background and green dot mark usage detected within five minutes. WidgetKit may pause the pulse. The large Overview adds reset details. Gray means no recent increase was detected. Red means the allowance is unavailable. Choose a provider to pin it for the menu. Choose **Automatic** to follow recent increases in reported consumption. The app favors providers with usable quotas, then the latest increase within five minutes, then the number of polling intervals with increases over the past week while running. The latest activity timestamps are shared with the widget. This detects changes between checks, not individual messages or live sessions. Codex keeps its weekly ring when available. Hover over the icon to check for another low allowance.
 
 See [provider setup and limitations](docs/providers.md) for Claude Code status line setup and Cursor plan support. The app never calculates a reset date from the name of a plan.
 
@@ -24,23 +24,29 @@ This is a local build for **macOS 14 or later**. You need Apple’s Command Line
 git clone https://github.com/hadhwaryu/codex-usage-mac.git
 cd codex-usage-mac
 bash build.sh
-open "build/Codex Usage.app"
+open "build/AI Usage.app"
 ```
 
 Look near the clock for the ring. Click it and choose **Refresh** to check the first reading.
 
+### Optional Brave dashboard support
+
+For dashboard plans and limits, quit the app and place the built **AI Usage.app** in `~/Applications`. Run `/usr/bin/python3 -I -S Dashboard/install.py` from this checkout. In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpacked**, and select the printed folder. Sign in to the Claude and Grok accounts you want to track. Launch the installed app. For an existing setup, replace the app, run the same installer with `--update`, then reload the extension in Brave.
+
+The extension opens temporary background dashboard tabs every five minutes. It sends plan labels, usage percentages, reset times and product totals to the local native host. It uses your signed-in browser sessions. Dashboard accounts may differ from CLI accounts. Click the extension to retry after a failed Grok report. Remove the extension to stop polling. To remove the bridge, remove only its `local.ai_usage.grok.json` registration under Brave’s NativeMessagingHosts folder, `~/.local/bin/ai-usage-grok`, and the Bridge and Grok Extension folders under `~/Library/Application Support/AI Usage`.
+
 ### Add the desktop widget
 
-Right-click the desktop, choose **Edit Widgets**, search for **Codex Usage**, then add **Single**, **Detailed** or **Overview**. Keep the menu bar app running. macOS decides when to redraw widgets.
+Right-click the desktop, choose **Edit Widgets**, search for **AI Usage**, then choose either size of **Overview**. Keep the menu bar app running. macOS decides when to redraw widgets.
 
 ## Read the widget
 
 | Reading | Meaning |
 | --- | --- |
-| Enterprise | The plan reported by the CLI. The label disappears when the plan is missing, unrecognized or ten minutes old. |
+| Enterprise | The plan reported by the provider CLI or supported dashboard. The label disappears when the plan is missing, unrecognized or ten minutes old. |
 | 18% | Weekly allowance remaining. Green means 31–100%, orange means 10–30%, and red means 0–9%. |
 | Resets | The next reported reset in your Mac’s local time. |
-| Tokens this month | UTC calendar month to date in Overview and Detailed. A dash means unavailable. |
+| Tokens this month | UTC calendar month to date in Overview. A dash means unavailable. |
 | Dotted ring | No usable quota. Expired windows disappear at reset and readings expire after ten minutes. |
 
 The app saves a selection before requesting a widget reload. macOS schedules the redraw. A manual selection stays selected even if that provider has no usable data.
@@ -93,6 +99,4 @@ bash build.sh
 
 The [model tests](Tests/main.swift) cover thresholds, stale readings, token coverage and cache compatibility. The [helper tests](Tests/test_plan.py) use synthetic quota responses. Keep account data, logs and real usage snapshots out of issue reports.
 
-Codex Usage is an independent project.
-
-The standard build uses local CLIs. Dashboard/upgrade.sh is only for existing dashboard-enabled AI Usage installations with the matching Brave extension and native host. It preserves their extra readers. Monthly totals scan local session logs with Python 3, preferring Homebrew when present. Compressed logs require Python with zstd support.
+AI Usage is an independent project. Monthly totals use local logs, preferring Homebrew Python when present. Compressed logs require Python with zstd support.
