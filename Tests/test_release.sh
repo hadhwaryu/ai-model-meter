@@ -9,7 +9,7 @@ cd "$fixture"
 export PATH="$fixture:$PATH" TRACE="$fixture/trace"
 unset APPLE_SIGNING_IDENTITY APPLE_NOTARY_PROFILE
 cat > build.sh <<'BUILD'
-mkdir -p "$1/AI Usage.app/Contents/PlugIns/CodexUsageWidget.appex"
+mkdir -p "$1/AI Model Meter.app/Contents/PlugIns/AIModelMeterWidget.appex"
 BUILD
 cat > mock <<'MOCK'
 #!/bin/bash
@@ -25,7 +25,7 @@ for tool in xcrun codesign ditto spctl; do ln -s mock "$tool"; done
 
 reject() {
     if bash release.sh "$@" >/dev/null 2>&1; then echo "Expected rejection" >&2; exit 1; fi
-    [[ -z "$(find . -name 'Codex-Usage-*.zip' -print)" ]]
+    [[ -z "$(find . -name 'AI-Model-Meter-*.zip' -print)" ]]
 }
 
 reject --notarize
@@ -45,5 +45,5 @@ sed -n '2p' "$TRACE" | grep -q 'codesign .*--options runtime .*--timestamp .*app
 grep -q 'notarytool submit .*--keychain-profile example .*--wait' "$TRACE"
 grep -q 'stapler validate' "$TRACE"
 grep -q 'spctl --assess' "$TRACE"
-[[ $(find build -name 'Codex-Usage-*.zip' | wc -l) -eq 1 ]]
+[[ $(find build -name 'AI-Model-Meter-*.zip' | wc -l) -eq 1 ]]
 echo "Release checks passed"

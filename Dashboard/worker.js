@@ -24,7 +24,7 @@ async function read(product) {
 }
 let grokStatus = 'Grok pending', claudeStatus = 'Claude pending';
 async function showStatus() {
-  await chrome.action.setTitle({title:'Refresh AI Usage · ' + grokStatus + ' · ' + claudeStatus});
+  await chrome.action.setTitle({title:'Refresh AI Model Meter · ' + grokStatus + ' · ' + claudeStatus});
 }
 let busy = false;
 async function refresh() {

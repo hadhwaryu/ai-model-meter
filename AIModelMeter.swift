@@ -76,7 +76,7 @@ final class UsageStore: ObservableObject {
         }.value
         let result: LiveUsage? = await Task.detached(priority: .utility) { UsageReader.read("check-usage") }.value
         let report = await local
-        NSLog("Codex Usage refresh completed: quotas=%d tokens=%d", result?.quotas != nil ? 1 : 0, result?.buckets != nil ? 1 : 0)
+        NSLog("AI Model Meter refresh completed: quotas=%d tokens=%d", result?.quotas != nil ? 1 : 0, result?.buckets != nil ? 1 : 0)
         now = Date()
 
         usage = UsageSnapshot.refresh(quotas: result?.quotas, buckets: result?.buckets,
@@ -117,7 +117,7 @@ final class UsageStore: ObservableObject {
             syncFailed = false
         } catch {
             syncFailed = true
-            NSLog("Codex Usage could not save the widget snapshot.")
+            NSLog("AI Model Meter could not save the widget snapshot.")
         }
         reload()
     }
@@ -126,7 +126,7 @@ final class UsageStore: ObservableObject {
 #if !SWITCH_TEST
 @main
 #endif
-enum CodexUsage {
+enum AIModelMeter {
     @MainActor
     static func main() {
         let app = NSApplication.shared
@@ -222,7 +222,7 @@ struct UsageDetail: View {
     }
 
     var body: some View {
-        let current = store.focus ?? ProviderReading(name: "AI Usage")
+        let current = store.focus ?? ProviderReading(name: "AI Model Meter")
         let last = store.usage.recentUse(current.name, at: store.now)
         VStack(alignment: .leading, spacing: 8) {
             HStack {
