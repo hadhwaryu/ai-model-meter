@@ -2,13 +2,15 @@
 
 # AI Model Meter for macOS
 
-Check how much AI usage you have left without leaving your Mac’s menu bar. Pin Codex, Claude or Grok Build, or let the app follow recent activity. Add the Overview widget to compare reset windows and monthly tokens.
+Check Codex and Claude limits, shared Grok allowance and Grok Build token usage before you start a long task. Pin one provider in the menu bar or let **Automatic** follow recent activity. The desktop widget keeps the others in view.
 
-![Compact Overview with sample Codex, Claude and Grok Build readings](docs/images/overview.png)
+[Install](#install) · [Release notes](docs/release-notes.md) · [Connect providers](#connect-providers) · [Read the widget](#read-the-widget) · [Privacy](#data-and-privacy) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
-*Sample data from the widget tests. The Grok Build ring shows the shared Grok allowance when connected. It does not measure a personal Grok Build quota.*
+<img src="docs/images/overview-compact.png" width="364" alt="Compact Overview with synthetic data. Codex has 43% left this week, Claude has 100% left over five hours and Grok Build shows 96% left.">
 
-[Install](#install) · [Release notes](docs/release-notes.md) · [Provider setup](docs/providers.md) · [Privacy](#data-and-privacy) · [Troubleshoot](#troubleshooting) · [Development](#development)
+*Compact Overview · Sample data rendered by the [SwiftUI preview tests](Tests/widget-preview/main.swift).*
+
+**43% left and 8.43M tokens** describe two different things. The ring shows how much of the weekly Codex allowance remains. The number below it counts tokens recorded on this Mac since the start of the UTC month. You can still see a token total when a provider has no usable limit.
 
 ## Install
 
@@ -21,20 +23,6 @@ Check [GitHub Releases](https://github.com/hadhwaryu/ai-model-meter/releases) fo
 3. Open the app and click the ring near the clock. If you’re already signed in to a [supported provider](docs/providers.md), your readings should appear automatically. Otherwise, sign in to the provider and choose **Refresh**.
 
 To verify a download, compare `shasum -a 256 ~/Downloads/AI-Model-Meter-*.zip` with the matching release digest. If macOS blocks the app, report the warning and keep Gatekeeper enabled.
-
-## Choose what to track
-
-Click the menu bar icon to pin a provider. **Automatic** favors usable quotas, then recent increases in consumption, then the number of checks that detected increases over the past week. Hover over the icon to check for another low allowance. If there is no reading, select a provider for setup tips.
-
-<img src="docs/images/menu.png" width="264" alt="Menu showing Automatic selected and 72% of the Codex allowance left">
-
-The Overview widget outlines the selected provider. Green with a **Recent** label indicates increased usage within five minutes. Gray means no recent increase was detected. Activity is measured between checks, so it can miss individual messages. The large widget adds reset details.
-
-<img src="docs/images/expanded.png" width="364" alt="Large Overview showing sample plan labels, usage windows and monthly totals for three providers">
-
-*The menu and widget previews use synthetic readings.*
-
-See [provider setup and limitations](docs/providers.md) for Claude Code status line setup and Grok Build plan support. The app never calculates a reset date from the name of a plan.
 
 ## Install from source
 
@@ -53,7 +41,26 @@ open "build/AI Model Meter.app"
 
 Look near the clock for the ring. Click it and choose **Refresh** to check the first reading.
 
+### Add the desktop widget
+
+Right-click the desktop, choose **Edit Widgets**, search for **AI Model Meter**, then choose either size of **Overview**. Keep the menu bar app running. macOS decides when to redraw widgets.
+
+## Connect providers
+
+Start with one signed-in provider. You can use the menu bar without installing the Brave extension. A plan name alone tells you nothing about the remaining allowance.
+
+| Provider | Where the ring comes from | What the monthly total covers |
+| --- | --- | --- |
+| Codex | The signed-in CLI reports allowance windows and reset times. | **This Mac** includes local sessions, archives and subagents across accounts. |
+| Claude | Use the [Claude Code status line](docs/providers.md#optional-claude-code-limits) or the optional Brave dashboard. | **Code only** counts local Claude Code logs and excludes Claude web. |
+| Grok Build | The optional Grok dashboard supplies a **shared Grok** weekly limit. The Grok Build CLI can report a plan on its own. | **Dashboard** counts desktop tokens for a validated month, excluding terminal usage. |
+
+The Grok Build ring shows a shared allowance. You cannot infer a personal Grok Build quota from the Grok Build token count. See [provider setup and limitations](docs/providers.md) for supported CLI locations and account matching.
+
 ### Optional Brave dashboard support
+
+<details>
+<summary><strong>Optional Brave dashboard setup, updates and removal</strong></summary>
 
 For dashboard plans and limits, quit the installed app. Run the following in Terminal. If you installed in your own Applications folder, replace `/Applications` with `$HOME/Applications`.
 
@@ -65,32 +72,42 @@ In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpac
 
 The extension opens temporary background dashboard tabs every five minutes. It sends plan labels, usage percentages, reset times and product totals to the local native host. It uses your signed-in browser sessions. Dashboard accounts may differ from CLI accounts. Click the extension to retry after a failed Grok report. Remove the extension to stop polling. To remove the bridge, remove only its `local.ai_usage.grok.json` registration under Brave’s NativeMessagingHosts folder, `~/.local/bin/ai-usage-grok`, and the Bridge and Grok Extension folders under `~/Library/Application Support/AI Usage`.
 
-### Add the desktop widget
-
-Right-click the desktop, choose **Edit Widgets**, search for **AI Model Meter**, then choose either size of **Overview**. Keep the menu bar app running. macOS decides when to redraw widgets.
+</details>
 
 ## Read the widget
 
-| Reading | Meaning |
-| --- | --- |
-| Enterprise | The plan reported by the provider CLI or supported dashboard. The label disappears when the plan is missing, unrecognized or ten minutes old. |
-| 18% | Allowance remaining in the displayed window. Green means 31–100%, orange means 10–30%, and red means 0–9%. |
-| Resets | The next reported reset in your Mac’s local time. |
-| Tokens this month | UTC calendar month to date in Overview. A dash means unavailable. |
-| Dotted ring | No usable quota. Expired windows disappear at reset and readings expire after ten minutes. |
+<img src="docs/images/menu.png" width="264" alt="Menu showing Automatic selected and 72% of the Codex allowance left">
 
-The app saves a selection before requesting a widget reload. macOS schedules the redraw. A manual selection stays selected even if that provider has no usable data.
+<img src="docs/images/overview-expanded.png" width="364" alt="Expanded Overview with synthetic readings showing reset times, last activity and monthly token totals for each provider.">
+
+*Expanded Overview · Sample data. Two providers show recent activity. The outline marks Codex as selected.*
+
+| Indicator | How to read it |
+| --- | --- |
+| Solid ring | Allowance remaining. Green means 31–100%, orange 10–30% and red 0–9%. |
+| Dotted ring | No usable allowance. A missing reading is different from 0% left. |
+| Reset | Timed resets use local time. A date marked UTC is a day supplied by the dashboard. |
+| Recent | A mint background and green dot mark a usage increase detected within five minutes. Gray means idle. WidgetKit can pause the pulse. |
+| Dash in the token field | The monthly count is unavailable. |
+
+**Pin a provider** to keep it selected even if its readings disappear. Hover over the menu bar icon to check for another low allowance. Codex keeps its weekly ring when available.
+
+**Choose Automatic** to favor providers with usable quotas, then the latest increase within five minutes, then the most polling intervals with increases over the past week while the app was running. Activity reflects changes between checks. It cannot tell you which conversation is open.
 
 ## Data and privacy
 
 ```mermaid
 flowchart TD
-    CLI["Signed-in Codex CLI"] -->|Plan and quotas| App["Menu bar app"]
-    Brave["Optional Brave dashboards"] -->|Local reports| App
-    Sessions -->|Monthly token totals| App
-    App --> Menu["Ring and popover"]
-    App -->|Writes usage.json| Cache["Local snapshot"]
-    Cache -->|Read only| Widget["Desktop widget"]
+    CLI["Signed-in CLIs"] --> Helper["Quota helper"]
+    Brave["Optional Brave extension"] -.-> Host["Local native host"]
+    Host --> Helper
+    Status["Optional Claude status line"] -.-> Helper
+    Helper --> App["Menu bar app"]
+    Logs["Local logs"] --> Totals["Monthly counter"]
+    Totals --> App
+    App --> Menu["Menu and ring"]
+    App --> File["Local usage.json"]
+    File --> Widget["Read-only widget"]
 ```
 
 The app starts the [CLI helper](check-usage.py) on launch, about every two minutes and when you click **Refresh**. It uses the CLI’s existing sign-in. The Codex plan comes from the quota response without a separate account lookup.
@@ -99,9 +116,9 @@ The [snapshot](UsageSnapshot.swift) stores the plan type, allowance windows, dai
 
 Optional integrations can also write `claude-limits.json`, `claude-dashboard.json` and `grok.json` beside the snapshot. The Claude status line cache includes a local account fingerprint. Provider tools and signed-in browser tabs may contact their services.
 
-**Monthly coverage** — This Mac includes Codex sessions, archives and subagents across local accounts. Claude Code totals cover local logs only. Claude web is excluded. Grok Build uses a validated dashboard month when the dashboard bridge is installed. The shared Grok allowance is separate from the desktop token count, which excludes terminal usage.
+The [monthly counter](monthly.py) reads local usage logs. The app saves your selection before requesting a widget reload. macOS schedules the redraw. Expired windows disappear at reset and quota samples age out after ten minutes.
 
-**Switching Codex accounts?** Click **Refresh** after you sign out or switch. Each refresh replaces the snapshot. Missing readings clear instead of carrying over from the previous account. A failed refresh can leave readings unavailable. Until the app refreshes and macOS redraws the widget, an earlier reading may still be visible. If macOS blocks both saving and deleting the snapshot, the previous file can remain on disk. The widget stops using it after ten minutes. Remove the widget before sharing your screen if that matters.
+**Switching Codex accounts?** Click **Refresh** after you sign out or switch. Each refresh replaces the snapshot. Missing readings clear instead of carrying over from the previous account. A failed refresh clears both readings. Until the app refreshes and macOS redraws the widget, an earlier reading may still be visible. If macOS blocks both saving and deleting the snapshot, the previous file can remain on disk. The widget stops using it after ten minutes. Remove the widget before sharing your screen if that matters.
 
 ## Troubleshooting
 
