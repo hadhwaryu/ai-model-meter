@@ -4,3 +4,7 @@ assert.equal(claudePlan('Your usage\nPro'), 'Pro');
 assert.equal(claudePlan('Your usage Max 5x'), 'Max 5x');
 assert.equal(claudePlan('Upgrade to Pro'), null);
 assert.equal(claudePlan('Your usage\nUnknown'), null);
+const parse = require('../Dashboard/claude.js');
+const report = percent => parse('Current session ' + percent + '% used This week 10% used');
+assert.equal(report('22.3').five_hour.used_percentage, 23);
+for (const invalid of ['-22', '+5', '1000', '100.5', '12.3.4', '1,200']) assert.equal(report(invalid), null);

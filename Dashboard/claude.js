@@ -17,7 +17,7 @@ function parseClaude(text, now = new Date()) {
   const week = page.split(/\b(?:This week|All models)\b/i)[1]?.split(/Usage we|Extra usage|Usage credits|Sonnet|Limit resets|Opus/i)[0];
   const result = {};
   for (const [key, block] of [['five_hour',session],['seven_day',week]]) {
-    const match = block?.slice(0,160).match(/\b(\d+(?:\.\d+)?)\s*%/i);
+    const match = block?.slice(0,160).match(/(?:^|\s)(\d{1,3}(?:\.\d+)?)\s*%/i);
     if (!match || +match[1] > 100) return null;
     const reading = {used_percentage: Math.ceil(+match[1])};
     const reset = resetTime(block,now,key === 'seven_day');
@@ -46,6 +46,7 @@ else chrome.runtime.onMessage.addListener(({url}, sender, respond) => {
     const fraction = (meter.getAttribute('aria-valuetext') || '').match(/^(\d+(?:\.\d+)?)\s*%/);
     const raw = meter.getAttribute('aria-valuenow') ?? meter.getAttribute('value');
     const max = Number(meter.getAttribute('aria-valuemax') ?? meter.getAttribute('max') ?? 100);
+    if (raw && !/^\d+(?:\.\d+)?$/.test(raw.trim())) break;
     const used = fraction ? +fraction[1] : raw?.trim() ? Number(raw)*100/max : NaN;
     if (!Number.isFinite(used) || used < 0 || used > 100) break;
     const reading = {used_percentage: Math.ceil(used)};

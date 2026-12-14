@@ -208,7 +208,7 @@ struct ProviderReading: Codable {
 
     var displayName: String {
         if let plan, !plan.isEmpty { return "\(name) (\(plan))" }
-        if let cliPlan, !cliPlan.isEmpty { return "\(name) (\(cliPlan))" }
+        if source != "Brave", cursorTokens == nil, let cliPlan, !cliPlan.isEmpty { return "\(name) (\(cliPlan))" }
         return name
     }
 
