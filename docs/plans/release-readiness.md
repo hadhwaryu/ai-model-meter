@@ -8,3 +8,7 @@ User requested publication readiness and README checks for hadhwaryu/ai-model-me
 ## Release candidate
 
 The user subsequently requested a new build and publication. Prepare 1.0 build 20 for main at 4d8a0dd5d74b328891a99092da2a41de47530781. Include the bundled runtime, setup guidance, icon and Grok Build branding. Check matching metadata, rendered menus and widgets, offline tests, release rehearsal, archive integrity and secret scans. Publish the independently reviewed source through a PR. Keep human merge, signing, notarization and second-Mac acceptance gates in place.
+
+## PR 18 runner capacity
+
+The user approved switching the required macOS job to macOS 26 and adding an Apple Silicon fallback. On a capacity failure, rerun the job in GitHub Actions to use macOS 15. New runs start on macOS 26. Both paths must run the same tests and signed build under the original check name. Check the workflow against its parent, run the local suites, independently review and publish the correction against main 203c750. Human merge remains required.
