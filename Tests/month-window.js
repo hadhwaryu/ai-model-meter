@@ -15,3 +15,6 @@ assert.equal(read('Dec 1 – 14, 2026','Cursor, Grok Build'),null);
 console.log('Calendar and product checks passed');
 assert.equal(scene.cursorPlan(['My settings', 'Account\nSuper']), 'Super');
 assert.equal(scene.cursorPlan(['Upgrade to Super','Super','Account\nUnknown']), null);
+assert.equal(scene.cursorPlan(['Upgrade to\nUltra', 'Account\nSuper']), 'Super');
+assert.equal(scene.cursorPlan(['Upgrade to\nUltra', 'Account\nUnknown']), null);
+assert.equal(scene.cursorPlan(['Account\nPro', 'Workspace\nTeams']), null);
