@@ -10,6 +10,12 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(extract({"rateLimits": {"planType": "free"},
                                   "rateLimitsByLimitId": {"codex": {"planType": "pro"}}}), "pro")
 
+    def test_exclude_other_meters(self):
+        other = {"limitId": "extra", "planType": "plus"}
+        self.assertIsNone(extract({"rateLimits": other}))
+        self.assertIsNone(extract({"rateLimits": other, "rateLimitsByLimitId": {"extra": other}}))
+        self.assertEqual(extract({"rateLimits": {"limitId": "codex", "planType": "pro"}}), "pro")
+
     def test_default_and_missing(self):
         self.assertEqual(extract({"rateLimits": {"planType": "plus"}}), "plus")
         for bad in (None, {}, "not a plan", "x" * 100):

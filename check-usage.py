@@ -58,7 +58,10 @@ def cli_environment():
 
 def codex_plan(limits):
     meter = (limits.get("rateLimitsByLimitId") or {}).get("codex") or {}
-    plan = meter.get("planType") or (limits.get("rateLimits") or {}).get("planType")
+    default = limits.get("rateLimits") or {}
+    plan = meter.get("planType") if meter.get("limitId") in (None, "codex") else None
+    if not plan and default.get("limitId") in (None, "codex"):
+        plan = default.get("planType")
     if isinstance(plan, str) and 0 < len(plan) <= 48 and plan.isascii() and plan.replace("_", "").isalnum():
         return plan.lower()
     return None
@@ -122,7 +125,8 @@ def read_usage(executable):
             result = {}
             limits = replies.get(2)
             if limits is not None and "rateLimits" in limits:
-                meters = limits.get("rateLimitsByLimitId") or {"codex": limits["rateLimits"]}
+                default = limits["rateLimits"] or {}
+                meters = limits.get("rateLimitsByLimitId") or {default.get("limitId") or "codex": default}
                 result["planType"] = codex_plan(limits)
                 result["quotas"] = []
                 for key, meter in sorted(meters.items(), key=lambda item: (item[0] != "codex", item[0])):

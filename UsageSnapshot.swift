@@ -87,12 +87,16 @@ struct UsageSnapshot: Codable {
         let info = try files.attributesOfItem(atPath: directory.path)
         guard info[.type] as? FileAttributeType == .typeDirectory,
               info[.ownerAccountID] as? UInt32 == getuid() else { throw CocoaError(.fileWriteNoPermission) }
+        // A failed write should not leave the previous account's snapshot readable.
+        var replaced = false
+        defer { if !replaced { _ = unlink(url.path) } }
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         let temp = directory.appendingPathComponent(UUID().uuidString)
         defer { try? files.removeItem(at: temp) }
         try JSONEncoder().encode(self).write(to: temp, options: .withoutOverwriting)
         try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temp.path)
         guard rename(temp.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        replaced = true
     }
 
     func current(at now: Date) -> Self {

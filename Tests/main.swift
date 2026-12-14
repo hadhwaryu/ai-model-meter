@@ -97,4 +97,12 @@ var mixed = onlyQuota
 mixed.tokenRefresh = now.addingTimeInterval(-120)
 mixed.buckets = oneDay.buckets
 precondition(mixed.current(at: now).buckets.isEmpty, "Reject legacy mixed snapshots")
+try onlyQuota.save(to: file)
+var invalid = onlyQuota
+invalid.quotas = [Quota(usedPercent: 20, windowDurationMins: 10080, resetsAt: .nan)]
+do {
+    try invalid.save(to: file)
+    preconditionFailure("Invalid snapshot should fail encoding")
+} catch EncodingError.invalidValue { }
+precondition(!FileManager.default.fileExists(atPath: file.path), "Failed replacement must invalidate prior data")
 print("Usage model checks passed")
