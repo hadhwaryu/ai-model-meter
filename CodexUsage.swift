@@ -3,6 +3,7 @@ import SwiftUI
 import WidgetKit
 
 private struct LiveUsage: Decodable {
+    let providers: [ProviderReading]?
     let planType: String?
     let quotas: [Quota]?
     let buckets: [TokenBucket]?
@@ -31,9 +32,23 @@ private struct LiveUsage: Decodable {
 final class UsageStore: ObservableObject {
     @Published private(set) var usage = UsageSnapshot()
     @Published private(set) var refreshing = false
-    @Published private(set) var quotasFailed = false
     @Published private(set) var tokensFailed = false
     @Published private(set) var now = Date()
+
+    private var expiry: Task<Void, Never>?
+    private var activity = ActivityHistory()
+    @Published private(set) var pin = UserDefaults.standard.string(forKey: "pinnedProvider")
+    var readings: [ProviderReading] { usage.readings(at: now) }
+    var focus: ProviderReading? { activity.selected(readings, pin: pin, at: now) }
+
+    func recent(_ name: String) -> Bool { activity.recent(name, at: now) }
+
+    func select(_ name: String?) {
+        now = Date()
+        pin = name
+        UserDefaults.standard.set(name, forKey: "pinnedProvider")
+        publish()
+    }
 
     init() {
         Task {
@@ -51,17 +66,39 @@ final class UsageStore: ObservableObject {
         let result = await Task.detached(priority: .utility) { LiveUsage.fetch() }.value
         NSLog("Codex Usage refresh completed: quotas=%d tokens=%d", result?.quotas != nil ? 1 : 0, result?.buckets != nil ? 1 : 0)
         now = Date()
-        quotasFailed = result?.quotas == nil
         tokensFailed = result?.buckets == nil
         usage = UsageSnapshot.refresh(quotas: result?.quotas, buckets: result?.buckets,
                                       planType: result?.planType, at: now)
+        usage.attach(result?.providers ?? [], at: now)
+        activity.observe(readings, at: now)
+        scheduleExpiry()
+        publish()
+    }
+
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        var dates = readings.flatMap { $0.quotas.compactMap(\.reset) }
+        dates += readings.compactMap { $0.observedAt.map { Date(timeIntervalSince1970: $0 + 600) } }
+        if let checked = usage.lastSuccess { dates.append(checked.addingTimeInterval(600)) }
+        guard let next = dates.filter({ $0 > now }).min() else { return }
+        expiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self else { return }
+            now = Date()
+            usage = usage.current(at: now)
+            scheduleExpiry()
+        }
+    }
+
+    private func publish() {
+        usage.selectedName = focus?.name
         guard let url = UsageSnapshot.cacheURL else { return }
         do {
             try usage.save(to: url)
         } catch {
             NSLog("Codex Usage could not save the widget snapshot.")
         }
-        WidgetCenter.shared.reloadTimelines(ofKind: "CodexUsageWidget")
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 
@@ -98,9 +135,16 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
     private func updateButton() {
         guard let button = item.button else { return }
-        let plan = store.usage.planName(at: store.now).map { " · \($0) plan" } ?? ""
-        if let quota = store.usage.weeklyQuota {
-            let stale = store.quotasFailed || store.usage.quotaIsStale(at: store.now, for: [quota])
+        let focus = store.focus
+        let name = focus?.name ?? "AI"
+        let plan = focus?.plan.map { " · \($0) plan" } ?? ""
+        let warning = store.readings.contains { row in
+            row.quotas.contains { $0.menuWarning != nil && !(row.name == name && $0 == focus?.primary) }
+        }
+        let prefix = store.readings.count > 1 ? name + " " : ""
+        button.imagePosition = .imageRight
+        button.title = prefix + (warning ? "⚠ " : "")
+        if let quota = focus?.primary {
             let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let scheme: ColorScheme = dark ? .dark : .light
             let renderer = ImageRenderer(content: QuotaBadge(quota: quota)
@@ -110,12 +154,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
             icon?.isTemplate = false
             button.image = icon
 
-            let description = ["Codex weekly allowance, \(quota.remaining)% remaining", quota.menuWarning, stale ? "Stale" : nil]
+            let description = ["\(name) \(quota.title) allowance, \(quota.remaining)% remaining", quota.menuWarning, warning ? "Another allowance is low" : nil]
                 .compactMap { $0 }.joined(separator: " · ")
             button.toolTip = description + plan
             button.setAccessibilityLabel(description + plan)
         } else {
-            let description = store.refreshing ? "Codex usage loading" : "Codex weekly allowance unavailable"
+            let description = store.refreshing ? "\(name) usage loading" : "\(name) allowance unavailable"
             button.image = NSImage(systemSymbolName: "circle.dotted", accessibilityDescription: nil)
             button.toolTip = description + plan
             button.setAccessibilityLabel(description + plan)
@@ -138,47 +182,93 @@ private struct UsageDetail: View {
     var body: some View {
         let now = store.now
         let usage = store.usage
+        let current = store.focus ?? ProviderReading(name: "AI usage")
+        let isCodex = current.name == "Codex"
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Codex usage").font(.headline)
-                if let plan = usage.planName(at: now) {
-                    Text("\(plan) plan").font(.caption).foregroundStyle(.secondary)
-                }
+                Text(current.name).font(.headline)
+                Text(current.plan.map { "\($0) plan" } ?? "Plan unavailable")
+                    .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button(store.refreshing ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise") {
                     Task { await store.refresh() }
                 }
                 .disabled(store.refreshing)
             }
+            if store.readings.count > 1 || store.pin != nil {
+                Picker("Menu and widgets", selection: Binding(
+                    get: { store.pin ?? "" }, set: { store.select($0.isEmpty ? nil : $0) }
+                )) {
+                    Text("Automatic").tag("")
+                    ForEach(store.readings, id: \.name) { Text($0.name).tag($0.name) }
+                    if let pin = store.pin, !store.readings.contains(where: { $0.name == pin }) {
+                        Text("\(pin) unavailable").tag(pin)
+                    }
+                }
+            }
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Allowance").font(.subheadline.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
-                    if usage.quotas.isEmpty {
-                        Text(store.refreshing ? "Loading quotas…" : "Quota unavailable")
+                    if store.recent(current.name) {
+                        Label("Recent usage", systemImage: "clock")
+                            .font(.caption)
+                    }
+                    if current.quotas.isEmpty {
+                        Text(store.refreshing ? "Loading quotas…" : "Allowance unavailable")
                             .foregroundStyle(.secondary)
-                        if store.quotasFailed && !store.refreshing {
-                            Text("Check that the Codex CLI is signed in, then refresh.")
+                        if store.focus == nil {
+                            Text("Install a supported CLI or open its app, then refresh.").font(.caption)
+                        } else if current.name == "Cursor" {
+                            Link("Check usage in Cursor", destination: URL(string: "https://cursor.com/settings")!)
+                        } else {
+                            Text(isCodex ? "Check the Codex CLI sign-in and refresh." :
+                                 "Check Claude Code sign-in and the status line setup in the guide.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    ForEach(Array(current.quotas.enumerated()), id: \.offset) { _, quota in
+                        quotaRow(quota)
+                    }
+                    if isCodex {
+                        Divider()
+                        Text("Token usage").font(.subheadline.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        VStack(spacing: 5) {
+                            tokenRow("Today", days: 1, now: now)
+                            tokenRow("Last 7 days", days: 7, now: now)
+                        }
+                        if usage.tokenRefresh != nil,
+                           store.tokensFailed || usage.isStale(since: usage.tokenRefresh, at: now) {
+                            Label("Token counts are stale", systemImage: "clock")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    ForEach(Array(usage.quotas.enumerated()), id: \.offset) { _, quota in
-                        quotaRow(quota, stale: store.quotasFailed || usage.quotaIsStale(at: now, for: [quota]))
-                    }
-                    Divider()
-                    Text("Token usage").font(.subheadline.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                    VStack(spacing: 5) {
-                        tokenRow("Today", days: 1, now: now)
-                        tokenRow("Last 7 days", days: 7, now: now)
-                    }
-                    if usage.tokenRefresh != nil,
-                       store.tokensFailed || usage.isStale(since: usage.tokenRefresh, at: now) {
-                        Label("Token counts are stale", systemImage: "clock")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    ForEach(store.readings.filter { $0.name != current.name }, id: \.name) { row in
+                        Divider()
+                        Button { store.select(row.name) } label: {
+                            HStack {
+                                if let quota = row.primary {
+                                    QuotaBadge(quota: quota, diameter: 42, showsPercent: true)
+                                } else {
+                                    Image(systemName: "circle.dotted").frame(width: 42)
+                                }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(row.name + " · " + (row.plan ?? "Plan unavailable"))
+                                    Text(row.primary?.title ?? "Allowance unavailable")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    if store.recent(row.name) { Text("Recent usage").font(.caption) }
+                                    if let low = row.quotas.min(by: { $0.remaining < $1.remaining }),
+                                       let warning = low.menuWarning {
+                                        Text(low.title + " · " + warning).font(.caption.bold())
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "pin")
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain).help("Pin " + row.name)
                     }
                 }
                 .padding(.trailing, 4)
@@ -188,12 +278,12 @@ private struct UsageDetail: View {
             Divider()
             HStack(alignment: .firstTextBaseline) {
                 Text(usage.lastSuccess.map {
-                    "Updated \($0.formatted(date: .abbreviated, time: .shortened))"
+                    "Checked \($0.formatted(date: .abbreviated, time: .shortened))"
                 } ?? "No successful refresh yet")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(usage.lastSuccess.map {
-                    "Last successful refresh: \($0.formatted(date: .abbreviated, time: .shortened))"
+                    "Last check: \($0.formatted(date: .abbreviated, time: .shortened))"
                 } ?? "No successful refresh yet")
                 Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }
@@ -220,25 +310,18 @@ private struct UsageDetail: View {
         return store.refreshing && store.usage.tokenRefresh == nil ? "Loading…" : "Unavailable"
     }
 
-    private func quotaRow(_ quota: Quota, stale: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
+    private func quotaRow(_ quota: Quota) -> some View {
+        HStack(spacing: 12) {
+            QuotaBadge(quota: quota, diameter: 54, showsPercent: true)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(quota.title).fontWeight(.medium)
-                Spacer(minLength: 8)
-                Text("\(quota.remaining)% left").monospacedDigit().fixedSize()
-            }
-            ProgressView(value: Double(quota.remaining), total: 100)
-                .tint(stale ? .secondary : quota.tint)
-                .accessibilityHidden(true)
-            Text(stale ? "Stale · \(quota.resetText)" : quota.resetText)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let warning = quota.warning {
-                Label(warning, systemImage: "exclamationmark.triangle")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                Text(quota.resetText).font(.caption).foregroundStyle(.secondary)
+                if let warning = quota.warning {
+                    Label(warning, systemImage: "exclamationmark.triangle").font(.caption.bold())
+                }
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(quota.title), \(quota.remaining)% remaining. \(quota.resetText). \(quota.warning ?? "")")
     }
 }

@@ -5,6 +5,7 @@ struct Quota: Codable, Equatable {
     let windowDurationMins: Int?
     let resetsAt: Double?
     var meter: String? = nil
+    var period: String?
 
     var remaining: Int { 100 - min(100, max(0, usedPercent)) }
     var title: String {
@@ -19,7 +20,8 @@ struct Quota: Codable, Equatable {
         case let minutes? where minutes > 0: duration = "\(minutes)-minute"
         default: duration = "Quota"
         }
-        return meter.map { "\($0) · \(duration)" } ?? duration
+        let label = ["daily": "Daily", "weekly": "Weekly", "monthly": "Monthly"][period ?? ""] ?? duration
+        return meter.map { "\($0) · \(label)" } ?? label
     }
     var reset: Date? { resetsAt.map(Date.init(timeIntervalSince1970:)) }
     var menuWarning: String? {
@@ -43,6 +45,8 @@ struct UsageSnapshot: Codable {
     var lastSuccess: Date?
 
     var planType: String?
+    var providers: [ProviderReading]?
+    var selectedName: String?
 
     func planName(at now: Date) -> String? {
         guard let quotaRefresh, !isStale(since: quotaRefresh, at: now) else { return nil }
@@ -164,5 +168,88 @@ struct UsageSnapshot: Codable {
             reportedDays += 1
         }
         return reportedDays > 0 ? (total, reportedDays) : nil
+    }
+}
+
+struct ProviderReading: Codable {
+    let name: String
+    var plan: String?
+    var quotas: [Quota] = []
+    var observedAt: Double?
+
+    var primary: Quota? {
+        let general = quotas.filter { $0.meter == nil }
+        if name == "Codex", let weekly = UsageSnapshot(quotas: general).weeklyQuota { return weekly }
+        return (general.isEmpty ? quotas : general).min { $0.remaining < $1.remaining }
+    }
+}
+
+extension UsageSnapshot {
+    func readings(at date: Date) -> [ProviderReading] {
+        guard let lastSuccess, lastSuccess <= date, !isStale(since: lastSuccess, at: date) else { return [] }
+        let timestamp = date.timeIntervalSince1970
+        return (providers ?? []).map { source in
+            var reading = source
+            let age = timestamp - (source.observedAt ?? lastSuccess.timeIntervalSince1970)
+            reading.quotas = source.quotas.filter {
+                age >= 0 && age < 600 && (0...100).contains($0.usedPercent)
+                    && ($0.resetsAt ?? .infinity) > timestamp
+            }
+            return reading
+        }
+    }
+}
+
+// Count observed increases, never foreground time or inferred session counts.
+struct ActivityHistory {
+    private var previous: [ProviderReading] = []
+    private var events: [String: [Date]] = [:]
+
+    mutating func observe(_ readings: [ProviderReading], at now: Date) {
+        events = events.mapValues { $0.filter { now.timeIntervalSince($0) < 7 * 86400 } }
+        for reading in readings {
+            guard let prior = previous.first(where: { $0.name == reading.name }),
+                  prior.plan == reading.plan else {
+                events[reading.name] = nil
+                continue
+            }
+            let increased = reading.quotas.contains { quota in
+                prior.quotas.contains {
+                    $0.meter == quota.meter && $0.period == quota.period &&
+                    $0.windowDurationMins == quota.windowDurationMins &&
+                    $0.resetsAt == quota.resetsAt && $0.usedPercent < quota.usedPercent
+                }
+            }
+            if increased { events[reading.name, default: []].append(now) }
+        }
+        previous = readings
+    }
+
+    func recent(_ name: String, at now: Date) -> Bool {
+        guard let last = events[name]?.last else { return false }
+        return (0..<300).contains(now.timeIntervalSince(last))
+    }
+
+    func selected(_ readings: [ProviderReading], pin: String?, at now: Date) -> ProviderReading? {
+        if let pinned = readings.first(where: { $0.name == pin }) { return pinned }
+        func score(_ reading: ProviderReading) -> (Int, Date, Int, Date) {
+            let history = events[reading.name] ?? []
+            let last = history.last ?? .distantPast
+            return (reading.primary != nil ? 2 : reading.plan != nil ? 1 : 0,
+                    recent(reading.name, at: now) ? last : .distantPast, history.count, last)
+        }
+        return readings.max { score($0) < score($1) }
+    }
+}
+
+extension UsageSnapshot {
+    mutating func attach(_ detected: [ProviderReading], at now: Date) {
+        var rows = detected.filter { ["Claude", "Cursor"].contains($0.name) }
+        if lastSuccess != nil || detected.contains(where: { $0.name == "Codex" }) {
+            rows.insert(ProviderReading(name: "Codex", plan: planName(at: now), quotas: quotas,
+                                        observedAt: quotaRefresh?.timeIntervalSince1970), at: 0)
+        }
+        providers = rows
+        if !rows.isEmpty { lastSuccess = now }
     }
 }

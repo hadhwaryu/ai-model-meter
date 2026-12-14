@@ -8,12 +8,20 @@ Check your Codex plan, weekly allowance and next reset from the desktop. The men
 
 [Install](#install-from-source) · [Read the widget](#read-the-widget) · [Privacy](#data-and-privacy) · [Troubleshoot](#troubleshooting) · [Development](#development)
 
+## Choose what to track
+
+The original Codex widgets stay available. Add **Single** for one ring, **Detailed** for up to three limits, or **Overview** for a stable column per detected provider. Overview expands to show limits when there is just one provider. The percentage is the allowance left. Each reset is shown in local time. A dotted ring means the provider did not supply a usable limit.
+
+Click the menu bar ring to see the plan, all reported limits and their warnings. Choose a provider to pin it for the menu, Single and Detailed. Choose **Automatic** to follow recent increases in reported consumption. The app favors providers with usable quotas, then the latest increase within five minutes, then the number of polling intervals with increases over the past week while running. History stays in memory. This detects changes between checks, not individual messages or live sessions. Codex keeps its weekly ring when available. A warning beside the ring flags another low limit.
+
+See [provider setup and limitations](docs/providers.md) for Claude Code status line setup and Cursor plan support. The app never calculates a reset date from the name of a plan.
+
 ## Install from source
 
-This is a local build for **macOS 14 or later**. You need Apple’s Command Line Tools with the macOS 14 SDK or newer and a signed-in Codex CLI. The app uses the developer tools’ Python 3 at runtime. The build signs the app locally. For distribution, see [Developer ID signing and notarization](docs/release.md).
+This is a local build for **macOS 14 or later**. You need Apple’s Command Line Tools with the macOS 14 SDK or newer and a supported provider. Codex readings require the signed-in Codex CLI. The app uses the developer tools’ Python 3 at runtime. The build signs the app locally. For distribution, see [Developer ID signing and notarization](docs/release.md).
 
 1. Open Terminal. If the developer tools are missing, run `xcode-select --install` and finish the installer.
-2. Sign in to Codex. The app checks the CLI bundled with ChatGPT in /Applications first, then the Homebrew locations listed below.
+2. Sign in to your provider. For Codex, sign in to Codex. The app checks the CLI bundled with ChatGPT in /Applications first, then the Homebrew locations listed below.
 3. Build and launch from Terminal.
 
 ```sh
@@ -52,11 +60,11 @@ flowchart LR
     Cache -->|Read only| Widget["Desktop widget"]
 ```
 
-The app starts the [CLI helper](check-usage.py) on launch, about every two minutes and when you click **Refresh**. It uses the CLI’s existing sign-in. The plan comes from the quota response without a separate account lookup.
+The app starts the [CLI helper](check-usage.py) on launch, about every two minutes and when you click **Refresh**. It uses the CLI’s existing sign-in. The Codex plan comes from the quota response without a separate account lookup.
 
 The [snapshot](UsageSnapshot.swift) stores the plan type, allowance windows, daily counts and refresh timestamps in `~/Library/Application Support/Codex Usage Monitor/usage.json`. The widget reads that file. The app restricts the folder and file to the current macOS user. It stores no sign-in credentials. The snapshot is unencrypted and visible to processes running as that user.
 
-**Switching accounts?** Click **Refresh** after you sign out or switch. Each refresh replaces the snapshot. Missing readings clear instead of carrying over from the previous account. A failed refresh clears both readings. Until the app refreshes and macOS redraws the widget, an earlier reading may still be visible. If macOS blocks both saving and deleting the snapshot, the previous file can remain on disk. The widget stops using it after ten minutes. Remove the widget before sharing your screen if that matters.
+**Switching Codex accounts?** Click **Refresh** after you sign out or switch. Each refresh replaces the snapshot. Missing readings clear instead of carrying over from the previous account. A failed refresh clears both readings. Until the app refreshes and macOS redraws the widget, an earlier reading may still be visible. If macOS blocks both saving and deleting the snapshot, the previous file can remain on disk. The widget stops using it after ten minutes. Remove the widget before sharing your screen if that matters.
 
 ## Troubleshooting
 
@@ -77,6 +85,8 @@ Run these offline checks from the repository root. The build verifies the app an
 mkdir -p build
 swiftc UsageSnapshot.swift Tests/main.swift -o build/tests
 build/tests
+swiftc -D WIDGET_PREVIEW -parse-as-library UsageSnapshot.swift QuotaRing.swift UsageWidget.swift Tests/widget-preview/main.swift -o build/widget-tests
+build/widget-tests
 /usr/bin/python3 -I -m unittest discover -s Tests
 bash Tests/test_release.sh
 bash build.sh
