@@ -39,6 +39,16 @@ final class UsageStore: ObservableObject {
     var readings: [ProviderReading] { usage.readings(at: now) }
     var focus: ProviderReading? { usage.focus(at: now) }
 
+    var setupHint: String? {
+        guard !refreshing, !syncFailed, focus?.primary == nil else { return nil }
+        switch focus?.name {
+        case "Cursor": return "Connect the Grok dashboard in Brave to see its shared allowance here."
+        case "Claude": return "Connect the Claude Code status line or the Claude dashboard in Brave to see limits."
+        case "Codex": return "Check your Codex CLI sign-in, then choose Refresh. Some plans omit limits."
+        default: return "Sign in to a supported provider, then choose Refresh. Select a provider for setup tips."
+        }
+    }
+
     #if SWITCH_TEST
     init(fixture: UsageSnapshot, url: URL, reload: @escaping () -> Void) {
         self.url = url
@@ -240,6 +250,12 @@ struct UsageDetail: View {
                     else if let last { Text("Used \(last, style: .relative) ago") }
                     else { Text("No recent usage detected") }
                 }.foregroundStyle(.secondary).font(.caption)
+            }
+            if let hint = store.setupHint, !settings {
+                Text(hint).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Link("Provider setup", destination: URL(string: "https://github.com/hadhwaryu/ai-model-meter/blob/main/docs/providers.md")!)
+                    .font(.caption).foregroundStyle(Color.accentColor).underline()
             }
             Divider()
             if settings {

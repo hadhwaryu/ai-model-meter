@@ -3,6 +3,8 @@ import SwiftUI
 @main
 enum SwitchingChecks {
     @MainActor static func main() throws {
+        precondition(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") != nil,
+                     "The menu preview needs the actual app version")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("usage.json")
@@ -14,6 +16,16 @@ enum SwitchingChecks {
         let store = UsageStore(fixture: UsageSnapshot(lastSuccess: Date(), providers: rows), url: url) {
             reloads += 1
         }
+        precondition(store.setupHint == nil)
+        let empty = UsageStore(fixture: UsageSnapshot(), url: url, reload: {})
+        precondition(empty.setupHint?.contains("Refresh") == true)
+        empty.select("Cursor")
+        precondition(empty.setupHint?.contains("Grok") == true)
+        let preview = ImageRenderer(content: UsageDetail(store: empty).background(Color.white)
+            .environment(\.colorScheme, .light))
+        preview.scale = 2
+        let setup = NSBitmapImageRep(cgImage: preview.cgImage!).representation(using: .png, properties: [:])!
+        try setup.write(to: URL(fileURLWithPath: "build/menu-setup.png"))
         var images = Set<Data>()
         for name in names + ["Automatic"] {
             store.select(name == "Automatic" ? nil : name)

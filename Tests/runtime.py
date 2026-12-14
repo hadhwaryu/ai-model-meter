@@ -2,6 +2,7 @@
 from pathlib import Path
 from datetime import datetime, timezone
 import json
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,14 @@ with tempfile.TemporaryDirectory() as directory:
     home = Path(directory)
     app = home / "Applications/AI Model Meter.app"
     shutil.copytree(sys.argv[1], app, symlinks=True)
+    info = plistlib.loads((app/'Contents/Info.plist').read_bytes())
+    widget = app/'Contents/PlugIns/AIModelMeterWidget.appex/Contents/Info.plist'
+    embedded = plistlib.loads(widget.read_bytes())
+    for key in ('CFBundleShortVersionString', 'CFBundleVersion', 'LSMinimumSystemVersion'):
+        assert info[key] == embedded[key], key
+    assert embedded['CFBundleIdentifier'].startswith(info['CFBundleIdentifier'] + '.')
+    icon = app/'Contents/Resources'/info['CFBundleIconFile']
+    assert icon.read_bytes()[:4] == b'icns'
     helper = app / "Contents/MacOS/MeterHelper"
     env = dict(HOME=directory, CLAUDE_CONFIG_DIR=directory, PATH="/nonexistent", PYTHONHOME="/nonexistent",
                PYTHONPATH=directory, DEVELOPER_DIR="/nonexistent")

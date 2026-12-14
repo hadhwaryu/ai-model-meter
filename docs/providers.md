@@ -10,6 +10,12 @@ The menu bar app checks supported installations during refresh. A desktop app ca
 
 For Claude Code and Cursor, the helper looks for `claude` and `cursor-agent` in the bin directories under `~/.local`, `/opt/homebrew` and `/usr/local`. Unrecognized or missing tiers remain unavailable. A reported plan alone never supplies a percentage or a reset date.
 
+## Connect a provider
+
+- **Codex** — Sign in with the CLI bundled in ChatGPT or a supported [native CLI installation](../README.md#troubleshooting). Choose **Refresh**.
+- **Claude** — Use the status line below for Claude Code or connect the [Brave dashboard](../README.md#optional-brave-dashboard-support).
+- **Cursor** — Connect the [Grok dashboard in Brave](../README.md#optional-brave-dashboard-support) for shared limits and Cursor token counts. A Cursor CLI plan alone cannot fill the ring.
+
 ## Optional Claude Code limits
 
 For **one default Claude Code profile** only. The app never changes Claude settings. To forward [Claude Code status line data](https://code.claude.com/docs/en/statusline), pass a copy of the status line JSON on standard input to the following command. Both examples assume an installation in `/Applications`. Adjust the path if you installed elsewhere. Replace any previous system Python forwarding command when upgrading.

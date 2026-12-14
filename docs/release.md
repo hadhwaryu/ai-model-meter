@@ -16,17 +16,17 @@ This project targets direct downloads outside the Mac App Store. Confirm [Apple 
 - Use a clean, reviewed checkout on a trusted Mac. Run the [development checks](../README.md#development) and `bash Tests/test_release.sh`. The release test uses mock tools and needs no account.
 - Confirm that both Info.plists have the intended bundle IDs, matching versions and a new build number. Build on each architecture you intend to support.
 - Install a **Developer ID Application** certificate with its private key in Keychain. An existing identity for another Mac app can be used if it belongs to the same distributing team. Check the exact name locally with `security find-identity -v -p codesigning`.
-- Use a matching team’s existing notarytool Keychain profile or create one interactively with `xcrun notarytool store-credentials "codex-usage"`. Keep credentials and signing keys out of the repository and terminal history. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+- Use a matching team’s existing notarytool Keychain profile or create one interactively with `xcrun notarytool store-credentials "ai-model-meter"`. Keep credentials and signing keys out of the repository and terminal history. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
-Check that `xcrun --find notarytool` and `xcrun --find stapler` succeed. Verify the selected profile with `xcrun notarytool history --keychain-profile "codex-usage" >/dev/null`. Substitute your existing profile name if different. A missing Keychain item calls for profile setup, not a new certificate.
+Check that `xcrun --find notarytool` and `xcrun --find stapler` succeed. Verify the selected profile with `xcrun notarytool history --keychain-profile "ai-model-meter" >/dev/null`. Substitute your existing profile name if different. A missing Keychain item calls for profile setup, not a new certificate.
 
 ## Sign and submit
 
-Replace both example names with your local values. Run this from the repository root only when ready to submit to Apple.
+Check both example names with your local values. Run this from the repository root only when ready to submit to Apple.
 
 ```sh
 export APPLE_SIGNING_IDENTITY='Developer ID Application: Your Name (TEAMID)'
-export APPLE_NOTARY_PROFILE='codex-usage'
+export APPLE_NOTARY_PROFILE='ai-model-meter'
 bash release.sh --notarize
 ```
 

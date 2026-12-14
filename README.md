@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" width="80" alt="">
+
 # AI Model Meter for macOS
 
 Check how much AI usage you have left without leaving your Mac’s menu bar. Pin Codex, Claude or Cursor, or let the app follow recent activity. Add the Overview widget to compare reset windows and monthly tokens.
@@ -6,7 +8,7 @@ Check how much AI usage you have left without leaving your Mac’s menu bar. Pin
 
 *Sample data from the widget tests. The Cursor ring shows the shared Grok allowance when connected. It does not measure a personal Cursor quota.*
 
-[Install](#install) · [Provider setup](docs/providers.md) · [Privacy](#data-and-privacy) · [Troubleshoot](#troubleshooting) · [Development](#development)
+[Install](#install) · [Release notes](docs/release-notes.md) · [Provider setup](docs/providers.md) · [Privacy](#data-and-privacy) · [Troubleshoot](#troubleshooting) · [Development](#development)
 
 ## Install
 
@@ -14,7 +16,7 @@ You need **macOS 14 or later** and a supported provider. The app includes its ow
 
 Check [GitHub Releases](https://github.com/hadhwaryu/ai-model-meter/releases) for a signed build. If there’s no matching app ZIP, [build from source](#install-from-source). GitHub’s automatic source archives contain code only.
 
-1. Check **About This Mac**. Download `AI-Model-Meter-arm64.zip` for Apple silicon or `AI-Model-Meter-x86_64.zip` for Intel when available.
+1. On an Apple silicon Mac, download `AI-Model-Meter-arm64.zip`. The 1.0 candidate has only been tested on Apple silicon.
 2. Double-click the ZIP and drag **AI Model Meter.app** into **Applications**.
 3. Open the app and click the ring near the clock. If you’re already signed in to a [supported provider](docs/providers.md), your readings should appear automatically. Otherwise, sign in to the provider and choose **Refresh**.
 
@@ -22,9 +24,15 @@ To verify a download, compare `shasum -a 256 ~/Downloads/AI-Model-Meter-*.zip` w
 
 ## Choose what to track
 
-Choose **Overview** in Compact (medium) or Expanded (large). The percentage is the allowance left. Each reset is shown in local time. A dotted ring means the provider did not supply a usable limit.
+Click the menu bar icon to pin a provider. **Automatic** favors usable quotas, then recent increases in consumption, then the number of checks that detected increases over the past week. Hover over the icon to check for another low allowance. If there is no reading, select a provider for setup tips.
 
-Overview outlines the selected provider. A mint background and green dot mark usage detected within five minutes. WidgetKit may pause the pulse. The large Overview adds reset details. Gray means no recent increase was detected. Red means the allowance is unavailable. Choose a provider to pin it for the menu. Choose **Automatic** to follow recent increases in reported consumption. The app favors providers with usable quotas, then the latest increase within five minutes, then the number of polling intervals with increases over the past week while running. The latest activity timestamps are shared with the widget. This detects changes between checks, not individual messages or live sessions. Codex keeps its weekly ring when available. Hover over the icon to check for another low allowance.
+<img src="docs/images/menu.png" width="264" alt="Menu showing Automatic selected and 72% of the Codex allowance left">
+
+The Overview widget outlines the selected provider. Green with a **Recent** label indicates increased usage within five minutes. Gray means no recent increase was detected. Activity is measured between checks, so it can miss individual messages. The large widget adds reset details.
+
+<img src="docs/images/expanded.png" width="364" alt="Large Overview showing sample plan labels, usage windows and monthly totals for three providers">
+
+*The menu and widget previews use synthetic readings.*
 
 See [provider setup and limitations](docs/providers.md) for Claude Code status line setup and Cursor plan support. The app never calculates a reset date from the name of a plan.
 
@@ -33,7 +41,7 @@ See [provider setup and limitations](docs/providers.md) for Claude Code status l
 The local build uses the macOS 14 SDK or newer and an ad hoc signature. Maintainers can follow the [Developer ID release guide](docs/release.md).
 
 1. For source builds only, run `xcode-select --install` if Apple’s Command Line Tools are missing. The first build downloads a pinned [standalone CPython runtime](https://github.com/astral-sh/python-build-standalone) and verifies its SHA-256 before extraction. Later builds reuse the verified archive in `build/`.
-2. Sign in to your provider. For Codex, sign in to Codex. The app checks the CLI bundled with ChatGPT in /Applications first, then the Homebrew locations listed below.
+2. Sign in to your provider. The app checks the CLI bundled with ChatGPT in /Applications first, then the Homebrew locations listed below.
 3. Build and launch from Terminal.
 
 ```sh
@@ -66,7 +74,7 @@ Right-click the desktop, choose **Edit Widgets**, search for **AI Model Meter**,
 | Reading | Meaning |
 | --- | --- |
 | Enterprise | The plan reported by the provider CLI or supported dashboard. The label disappears when the plan is missing, unrecognized or ten minutes old. |
-| 18% | Weekly allowance remaining. Green means 31–100%, orange means 10–30%, and red means 0–9%. |
+| 18% | Allowance remaining in the displayed window. Green means 31–100%, orange means 10–30%, and red means 0–9%. |
 | Resets | The next reported reset in your Mac’s local time. |
 | Tokens this month | UTC calendar month to date in Overview. A dash means unavailable. |
 | Dotted ring | No usable quota. Expired windows disappear at reset and readings expire after ten minutes. |
@@ -110,7 +118,7 @@ To uninstall, quit the app and remove the widget. Disconnect any Claude status l
 
 ## Development
 
-Run these checks from the repository root. After the first runtime download they work offline. The build verifies signatures and tests a relocated copy using synthetic data.
+Run these checks from the repository root with Node.js installed for the dashboard tests. After the first runtime download they work offline. The build verifies signatures and tests a relocated copy using synthetic data.
 
 ```sh
 mkdir -p build
@@ -120,6 +128,7 @@ swiftc -D WIDGET_PREVIEW -parse-as-library UsageSnapshot.swift QuotaRing.swift U
 build/widget-tests
 bash Tests/switching/run.sh
 /usr/bin/python3 -I -m unittest discover -s Tests
+for test in Tests/*.js; do node "$test" || exit 1; done
 bash Tests/test_release.sh
 bash build.sh
 ```
