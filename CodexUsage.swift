@@ -3,6 +3,7 @@ import SwiftUI
 import WidgetKit
 
 private struct LiveUsage: Decodable {
+    let planType: String?
     let quotas: [Quota]?
     let buckets: [TokenBucket]?
 
@@ -11,7 +12,7 @@ private struct LiveUsage: Decodable {
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        process.arguments = [script.path]
+        process.arguments = ["-I", "-S", script.path]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         do {
@@ -28,7 +29,7 @@ private struct LiveUsage: Decodable {
 
 @MainActor
 final class UsageStore: ObservableObject {
-    @Published private(set) var usage = UsageSnapshot.load()
+    @Published private(set) var usage = UsageSnapshot()
     @Published private(set) var refreshing = false
     @Published private(set) var quotasFailed = false
     @Published private(set) var tokensFailed = false
@@ -52,29 +53,15 @@ final class UsageStore: ObservableObject {
         now = Date()
         quotasFailed = result?.quotas == nil
         tokensFailed = result?.buckets == nil
-        var latest = usage
-        if let quotas = result?.quotas {
-            latest.quotas = quotas
-            latest.quotaRefresh = now
+        usage = UsageSnapshot.refresh(quotas: result?.quotas, buckets: result?.buckets,
+                                      planType: result?.planType, at: now)
+        guard let url = UsageSnapshot.cacheURL else { return }
+        do {
+            try usage.save(to: url)
+        } catch {
+            NSLog("Codex Usage could not save the widget snapshot.")
         }
-        if let buckets = result?.buckets {
-            latest.buckets = buckets
-            latest.tokenRefresh = now
-        }
-        if !quotasFailed || !tokensFailed {
-            latest.lastSuccess = now
-            if let url = UsageSnapshot.cacheURL {
-                do {
-                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                            withIntermediateDirectories: true)
-                    try JSONEncoder().encode(latest).write(to: url, options: .atomic)
-                    WidgetCenter.shared.reloadTimelines(ofKind: "CodexUsageWidget")
-                } catch {
-                    NSLog("Codex Usage could not save the widget snapshot.")
-                }
-            }
-            usage = latest
-        }
+        WidgetCenter.shared.reloadTimelines(ofKind: "CodexUsageWidget")
     }
 }
 
@@ -111,6 +98,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
     private func updateButton() {
         guard let button = item.button else { return }
+        let plan = store.usage.planName(at: store.now).map { " · \($0) plan" } ?? ""
         if let quota = store.usage.weeklyQuota {
             let stale = store.quotasFailed || store.usage.quotaIsStale(at: store.now, for: [quota])
             let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -124,13 +112,13 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
             let description = ["Codex weekly allowance, \(quota.remaining)% remaining", quota.menuWarning, stale ? "Stale" : nil]
                 .compactMap { $0 }.joined(separator: " · ")
-            button.toolTip = description
-            button.setAccessibilityLabel(description)
+            button.toolTip = description + plan
+            button.setAccessibilityLabel(description + plan)
         } else {
             let description = store.refreshing ? "Codex usage loading" : "Codex weekly allowance unavailable"
             button.image = NSImage(systemSymbolName: "circle.dotted", accessibilityDescription: nil)
-            button.toolTip = description
-            button.setAccessibilityLabel(description)
+            button.toolTip = description + plan
+            button.setAccessibilityLabel(description + plan)
         }
     }
 
@@ -153,6 +141,9 @@ private struct UsageDetail: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Codex usage").font(.headline)
+                if let plan = usage.planName(at: now) {
+                    Text("\(plan) plan").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button(store.refreshing ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise") {
                     Task { await store.refresh() }

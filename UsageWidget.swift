@@ -36,7 +36,7 @@ struct UsageTimeline: TimelineProvider {
             transitions.append(usage.weeklyQuota?.reset.flatMap { $0 > refreshed ? $0 : nil })
         }
         let dates = Set(transitions.compactMap { $0 }.filter { $0 > now && $0 < nextRefresh })
-        let entries = ([now] + dates.sorted()).map { UsageEntry(date: $0, usage: usage) }
+        let entries = ([now] + dates.sorted()).map { UsageEntry(date: $0, usage: usage.current(at: $0)) }
         completion(Timeline(entries: entries, policy: .after(nextRefresh)))
     }
 }
@@ -48,7 +48,17 @@ struct UsageWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Codex usage").font(.headline)
+                let plan = entry.preview ? nil : entry.usage.planName(at: entry.date)
+                Text(family == .systemSmall && plan != nil ? "Codex" : "Codex usage").font(.headline)
+                if let plan {
+                    Text(plan)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityLabel("\(plan) plan")
+                        .privacySensitive()
+                }
                 Spacer(minLength: 0)
                 if entry.preview {
                     Text("Sample").font(.caption2).foregroundStyle(.secondary)

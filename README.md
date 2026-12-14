@@ -1,73 +1,20 @@
 # Codex Usage for macOS
 
-Track your weekly Codex allowance from the macOS menu bar or desktop. Both surfaces show the percentage remaining in a colored ring. Click the menu bar badge for more detail or check the widget for the reset time and seven-day token total.
+Check your Codex plan, weekly allowance and next reset from the desktop. The menu bar ring shows **how much you have left**. Click it for all allowance windows, today’s tokens and a manual refresh.
 
-[Build and run](#build-and-run) · [Add the widget](#add-the-desktop-widget) · [Allowance colors](#low-and-critical-allowance) · [Token totals](#how-to-read-token-totals)
+![Small light and medium dark widgets showing the Enterprise plan, 18% remaining and 372K tokens reported across three days](docs/images/plan-widgets.png)
 
-![Small and medium Codex Usage widgets with colored allowance rings, reset times, token totals, and 3/7-day coverage on partial totals.](docs/images/widget-compact-tokens.png)
+*SwiftUI previews with sample data. The small widget stacks the readings. The medium widget puts them side by side.*
 
-*Small and medium widgets rendered with sample data in light and dark appearances. The small widget stacks allowance and tokens. The medium widget places them side by side.*
+[Install](#install-from-source) · [Read the widget](#read-the-widget) · [Privacy](#data-and-privacy) · [Troubleshoot](#troubleshooting) · [Development](#development)
 
-## Where it shows up
+## Install from source
 
-| Where | What you see | How to open it |
-| --- | --- | --- |
-| **macOS menu bar** | One colored ring with the weekly percentage remaining inside it. Hover for the status or a stale-data notice. | Launch **Codex Usage** and look near the clock. |
-| **Menu bar popover** | All reported allowance windows, local reset times, today's tokens, the rolling seven-day total when available, and the last successful refresh. | Click the ring. Use the circular-arrow button to refresh. |
-| **Desktop widget** | Weekly allowance remaining, the next reset in local time, and tokens used over the past seven days when available. | Add **Codex Usage** in **Edit Widgets** and choose Small or Medium. |
+This is a local build for **macOS 14 or later**. You need Apple’s Command Line Tools with the macOS 14 SDK or newer and a signed-in Codex CLI. The app uses the developer tools’ Python 3 at runtime. The build signs the app locally. For distribution, see [Developer ID signing and notarization](docs/release.md).
 
-### Sample popover
-
-Click the menu bar badge to open a popover with today's usage and a manual refresh button.
-
-```text
-Codex usage                          ↻ Refresh
-Weekly                               96% left
-Resets Thu, Dec 17 at 10:33 AM
-Tokens today                           124,000
-Last 7 days                            868,000
-Last successful refresh     Dec 10 at 11:57 AM
-```
-
-### Low and critical allowance
-
-The filled arc and the percentage both show how much weekly allowance remains. The menu bar and desktop widget use the same thresholds.
-
-![Sample widgets with a green ring at 96%, an orange ring at 18%, and a red ring at 7%.](docs/images/widget-quota-colors.png)
-
-*Sample layouts showing all three allowance colors.*
-
-| Weekly allowance left | Ring and number | Example |
-| --- | --- | --- |
-| 26%–100% | Green | **96** |
-| 10%–25% | Orange | **18** |
-| 0%–9% | Red | **7** |
-
-The low-water mark is **25% remaining** and the critical range starts **below 10%**. There is no settings control for these cutoffs. To customize a local build, update the threshold checks in [UsageSnapshot.swift](UsageSnapshot.swift) and the matching popover tint checks in [QuotaRing.swift](QuotaRing.swift), then rebuild and relaunch the app.
-
-## How to read token totals
-
-The widget abbreviates large token counts. Open the menu bar popover for the exact number.
-
-| Widget | Exact count in the popover |
-| --- | ---: |
-| **1.2K** | 1,200 |
-| **19.5M** | 19,513,601 |
-| **1.5B** | 1,500,000,000 |
-
-The seven-day window includes today. When some days are missing, the widget and popover add the counts Codex returned and show the coverage, such as **3/7 days** on the widget.
-
-```mermaid
-flowchart TD
-    Window["Past seven days, including today"] --> Coverage{"How many days did Codex report?"}
-    Coverage -->|7 days| Full["Show the full total"]
-    Coverage -->|1 to 6 days| Partial["Show the subtotal and days reported"]
-    Coverage -->|0 days| Missing["Show Unavailable"]
-```
-
-## Build and run
-
-You'll need macOS 14 or later, Apple's Command Line Tools with the macOS 14 SDK or newer, and a signed-in Codex CLI. The app uses `/usr/bin/python3` from Apple's developer tools.
+1. Open Terminal. If the developer tools are missing, run `xcode-select --install` and finish the installer.
+2. Sign in to Codex. The app checks the CLI bundled with ChatGPT in /Applications first, then the Homebrew locations listed below.
+3. Build and launch from Terminal.
 
 ```sh
 git clone https://github.com/hadhwaryu/codex-usage-mac.git
@@ -76,45 +23,65 @@ bash build.sh
 open "build/Codex Usage.app"
 ```
 
-The build compiles for your Mac's architecture and ad hoc signs the app and widget.
+Look near the clock for the ring. Click it and choose **Refresh** to check the first reading.
 
 ### Add the desktop widget
 
-Launch the app at least once. Right-click your desktop, choose **Edit Widgets**, and search for **Codex Usage**. Pick the small or medium size and keep the menu bar app running so it can collect fresh data. macOS controls when the widget redraws.
+Right-click the desktop, choose **Edit Widgets**, search for **Codex Usage**, then add **Small** or **Medium**. Keep the menu bar app running. macOS decides when to redraw widgets.
 
-## How usage data flows
+## Read the widget
+
+| Reading | Meaning |
+| --- | --- |
+| Enterprise | The plan reported by the CLI. The label disappears when the plan is missing, unrecognized or ten minutes old. |
+| 18% | Weekly allowance remaining. Green means 26–100%, orange means 10–25%, and red means 0–9%. |
+| Resets | The next reported reset in your Mac’s local time. |
+| 372K · 3/7 days | 372,000 tokens across three reported days in the last seven, including today in the window. Missing days do not count as zero. |
+| Stale | An allowance has reached its reset time. The widget drops readings ten minutes after the last successful refresh. |
+
+Hover over the menu bar ring for the plan and allowance status. Click for exact token totals and individual quota warnings. Tokens and allowance update independently. A token count cannot tell you which plan you have.
+
+## Data and privacy
 
 ```mermaid
-flowchart TD
-    CLI["Signed-in Codex CLI"] -->|Quota windows and daily counts| App["Codex Usage"]
-    App --> Menu["Menu bar and popover"]
-    App -->|Saves latest successful values| Cache["Local snapshot"]
-    App -.->|Requests a redraw| WidgetKit["macOS WidgetKit"]
-    WidgetKit -->|Schedules timeline updates| Widget["Desktop widget"]
-    Cache -->|Read-only| Widget
+flowchart LR
+    CLI["Signed-in Codex CLI"] -->|Plan and quotas| App["Menu bar app"]
+    CLI -->|Daily token counts| App
+    App --> Menu["Ring and popover"]
+    App -->|Writes usage.json| Cache["Local snapshot"]
+    Cache -->|Read only| Widget["Desktop widget"]
 ```
 
-1. The app queries the Codex CLI on launch and every two minutes while running. You can also refresh from the popover.
-2. The app updates the badge and popover, saves the snapshot to `~/Library/Application Support/Codex Usage Monitor/usage.json`, and asks macOS to reload the widget timeline.
-3. The widget reads the saved snapshot. macOS controls when the widget redraws.
+The app starts the [CLI helper](check-usage.py) on launch, about every two minutes and when you click **Refresh**. It uses the CLI’s existing sign-in. The plan comes from the quota response without a separate account lookup.
 
-The snapshot contains reported quota windows, token counts, and refresh times. It stays on disk in your user Library, where the sandboxed widget has read-only access. The menu bar app delegates account access to the signed-in Codex CLI.
+The [snapshot](UsageSnapshot.swift) stores the plan type, allowance windows, daily counts and refresh timestamps in `~/Library/Application Support/Codex Usage Monitor/usage.json`. The widget reads that file. The app restricts the folder and file to the current macOS user. It stores no sign-in credentials. The snapshot is unencrypted and visible to processes running as that user.
+
+**Switching accounts?** Click **Refresh** after you sign out or switch. Each refresh replaces the snapshot. Missing readings clear instead of carrying over from the previous account. A failed refresh clears both readings. Until the app refreshes and macOS redraws the widget, an earlier reading may still be visible. Remove the widget before sharing your screen if that matters.
 
 ## Troubleshooting
 
-| What you see | What it means |
+| Symptom | What to try |
 | --- | --- |
-| **Allowance unavailable** | The widget has no reported weekly allowance. Open the menu bar badge and refresh. If allowance data is still missing, check that the Codex CLI is signed in. The app looks on its PATH, in standard Homebrew locations, and inside the ChatGPT app bundle. |
-| **Quota data is stale** | The last quota refresh was at least ten minutes ago or the reported reset passed after that refresh. Keep the menu bar app running and refresh it from the popover. macOS schedules the widget redraw. |
-| **Unavailable** under **7-day tokens** | Codex returned no usable token counts during the seven-day window. Refresh from the popover to check for new data. |
+| Dotted ring or unavailable allowance | Check Codex sign-in, then click **Refresh**. Some accounts report no weekly window. |
+| No plan label | Refresh and check that the CLI reports a supported plan. Older snapshots have no plan field. |
+| Widget lags behind the menu | Check the popover’s update time. Leave the app running while macOS schedules the redraw. |
+| CLI works only in Terminal | The app ignores shell PATH. Use the ChatGPT bundle or a native CLI at `/opt/homebrew/bin/codex` or `/usr/local/bin/codex`. Symlinks must stay under the same installation prefix. Custom Node version managers are unsupported. |
 
-## Run the model checks
+To uninstall, quit the app, remove the widget and move the built app and snapshot to the Trash. Your Codex CLI installation is separate.
+
+## Development
+
+Run these offline checks from the repository root. The build verifies the app and embedded widget signatures.
 
 ```sh
-swiftc UsageSnapshot.swift Tests/main.swift -o /tmp/codex-usage-tests
-/tmp/codex-usage-tests
+mkdir -p build
+swiftc UsageSnapshot.swift Tests/main.swift -o build/tests
+build/tests
+/usr/bin/python3 -I -m unittest discover -s Tests
+bash Tests/test_release.sh
+bash build.sh
 ```
 
-The checks cover quota ordering, warning thresholds, token aggregation, and stale data.
+The [model tests](Tests/main.swift) cover thresholds, stale readings, token coverage and cache compatibility. The [helper tests](Tests/test_plan.py) use synthetic quota responses. Keep account data, logs and real usage snapshots out of issue reports.
 
-Codex Usage for macOS is an independent project.
+Codex Usage is an independent project.

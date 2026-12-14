@@ -59,9 +59,42 @@ sparseWeek.buckets = [
 ]
 precondition(sparseWeek.reportedTokens(days: 7, ending: now)?.total == 15)
 precondition(sparseWeek.reportedTokens(days: 7, ending: now)?.reportedDays == 2)
-print("Usage model checks passed")
 
 let oneDay = UsageSnapshot(buckets: [TokenBucket(startDate: UsageSnapshot.dayKey(now), tokens: 42)])
 precondition(oneDay.menuTokens(days: 7, ending: now) == "42 · 1/7 days")
 precondition(oneDay.menuTokens(days: 1, ending: now) == "42")
 precondition(snapshot.menuTokens(days: 7, ending: now) == nil)
+
+let oldCache = try JSONDecoder().decode(UsageSnapshot.self, from: Data(#"{"quotas":[],"buckets":[]}"#.utf8))
+precondition(oldCache.planName(at: now) == nil)
+var plan = history
+plan.planType = "plus"
+let roundTrip = try JSONDecoder().decode(UsageSnapshot.self, from: JSONEncoder().encode(plan))
+precondition(roundTrip.planName(at: now) == "Plus")
+precondition(plan.planName(at: now.addingTimeInterval(600)) == nil)
+plan.planType = "enterprise_cbp_usage_based"
+precondition(plan.planName(at: now) == "Enterprise")
+plan.planType = "arbitrary text"
+precondition(plan.planName(at: now) == nil)
+
+let partial = UsageSnapshot.refresh(quotas: nil, buckets: oneDay.buckets, planType: "plus", at: now)
+precondition(partial.quotas.isEmpty && partial.planType == nil && partial.tokenRefresh == now)
+let onlyQuota = UsageSnapshot.refresh(quotas: [weekly], buckets: nil, planType: "pro", at: now)
+precondition(onlyQuota.buckets.isEmpty && onlyQuota.tokenRefresh == nil)
+let signedOut = UsageSnapshot.refresh(quotas: nil, buckets: nil, planType: nil, at: now)
+precondition(signedOut.lastSuccess == nil && signedOut.quotas.isEmpty && signedOut.buckets.isEmpty)
+let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+defer { try? FileManager.default.removeItem(at: folder) }
+let file = folder.appendingPathComponent("usage.json")
+try onlyQuota.save(to: file)
+let permissions = try FileManager.default.attributesOfItem(atPath: file.path)
+precondition(permissions[.posixPermissions] as? Int == 0o600)
+precondition(UsageSnapshot.load(from: file, at: now).planType == "pro")
+precondition(UsageSnapshot.load(from: file, at: now.addingTimeInterval(600)).quotas.isEmpty)
+try signedOut.save(to: file)
+precondition(UsageSnapshot.load(from: file, at: now).quotas.isEmpty)
+var mixed = onlyQuota
+mixed.tokenRefresh = now.addingTimeInterval(-120)
+mixed.buckets = oneDay.buckets
+precondition(mixed.current(at: now).buckets.isEmpty, "Reject legacy mixed snapshots")
+print("Usage model checks passed")

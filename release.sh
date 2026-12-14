@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ $# != 1 || ${1:-} != --notarize ]]; then
+    echo "Usage: bash release.sh --notarize (uploads the signed app to Apple)" >&2
+    exit 2
+fi
+if [[ ${APPLE_SIGNING_IDENTITY:-} != "Developer ID Application: "?* || -z ${APPLE_NOTARY_PROFILE:-} ]]; then
+    echo "Set APPLE_SIGNING_IDENTITY and APPLE_NOTARY_PROFILE as described in docs/release.md" >&2
+    exit 2
+fi
+
+mkdir -p build
+stage=$(mktemp -d "$PWD/build/release.XXXXXXXX")
+app="$stage/Codex Usage.app"
+widget="$app/Contents/PlugIns/CodexUsageWidget.appex"
+bash build.sh "$stage"
+sign=(codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime --timestamp)
+"${sign[@]}" --entitlements Widget.entitlements "$widget"
+"${sign[@]}" "$app"
+codesign --verify --deep --strict "$app"
+
+ditto -c -k --keepParent "$app" "$stage/submission.zip"
+xcrun notarytool submit "$stage/submission.zip" --keychain-profile "$APPLE_NOTARY_PROFILE" \
+    --wait --timeout 30m --output-format json > "$stage/notary.json"
+if [[ $(plutil -extract status raw "$stage/notary.json") != Accepted ]]; then
+    echo "Notarization failed. Check $stage/notary.json" >&2
+    exit 1
+fi
+xcrun stapler staple "$app"
+xcrun stapler validate "$app"
+codesign --verify --deep --strict "$app"
+spctl --assess --type execute --verbose "$app"
+archive="$stage/Codex-Usage-$(uname -m).zip"
+ditto -c -k --keepParent "$app" "$stage/stapled.zip"
+mv "$stage/stapled.zip" "$archive"
+shasum -a 256 "$archive"

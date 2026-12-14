@@ -3,18 +3,72 @@ import json
 import os
 from pathlib import Path
 import queue
-import shutil
+import stat
 import subprocess
 import sys
 import threading
 import time
 
 
+def safe_permissions(path):
+    info = path.stat()
+    # macOS wheel and admin manage system and Homebrew directories.
+    return (info.st_uid in (0, os.getuid()) and not info.st_mode & stat.S_IWOTH
+            and (not info.st_mode & stat.S_IWGRP or info.st_gid in (0, 80)))
+
+
+def trusted_executable(candidate, prefix):
+    try:
+        if not prefix.is_absolute() or prefix.resolve(strict=True) != prefix:
+            return None
+        target = candidate.resolve(strict=True)
+        target.relative_to(prefix)
+        if not target.is_file() or not os.access(target, os.X_OK):
+            return None
+        current = target
+        while True:
+            if not safe_permissions(current):
+                return None
+            if current == prefix:
+                return target
+            current = current.parent
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def find_codex():
+    bundle = Path("/Applications/ChatGPT.app")
+    for prefix, relative in (
+        (bundle, "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"),
+        (Path("/opt/homebrew"), "bin/codex"),
+        (Path("/usr/local"), "bin/codex"),
+    ):
+        target = trusted_executable(prefix / relative, prefix)
+        if target and all(safe_permissions(parent) for parent in prefix.parents):
+            return target
+    return None
+
+
+def cli_environment():
+    env = {key: os.environ[key] for key in ("HOME", "USER", "LANG", "TMPDIR", "CODEX_HOME")
+           if key in os.environ}
+    env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    return env
+
+
+def codex_plan(limits):
+    meter = (limits.get("rateLimitsByLimitId") or {}).get("codex") or {}
+    plan = meter.get("planType") or (limits.get("rateLimits") or {}).get("planType")
+    if isinstance(plan, str) and 0 < len(plan) <= 48 and plan.isascii() and plan.replace("_", "").isalnum():
+        return plan.lower()
+    return None
+
+
 def read_usage(executable):
     with subprocess.Popen(
         [executable, "app-server", "--listen", "stdio://"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        text=True, cwd=Path.home(),
+        text=True, cwd=Path.home(), env=cli_environment(),
     ) as server:
         messages = queue.Queue()
 
@@ -69,6 +123,7 @@ def read_usage(executable):
             limits = replies.get(2)
             if limits is not None and "rateLimits" in limits:
                 meters = limits.get("rateLimitsByLimitId") or {"codex": limits["rateLimits"]}
+                result["planType"] = codex_plan(limits)
                 result["quotas"] = []
                 for key, meter in sorted(meters.items(), key=lambda item: (item[0] != "codex", item[0])):
                     for slot in ("primary", "secondary"):
@@ -89,10 +144,8 @@ def read_usage(executable):
 
 
 if __name__ == "__main__":
-    bundled = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
-    common = ("/opt/homebrew/bin/codex", "/usr/local/bin/codex", bundled)
-    executable = shutil.which("codex") or next((path for path in common if os.access(path, os.X_OK)), None)
     try:
+        executable = find_codex()
         result = read_usage(executable) if executable else {}
     except (OSError, ValueError, KeyError, TypeError):
         result = {}
