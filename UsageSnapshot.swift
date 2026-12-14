@@ -6,6 +6,7 @@ struct Quota: Codable, Equatable {
     let resetsAt: Double?
     var meter: String? = nil
     var period: String?
+    var resetDay: String?
 
     var remaining: Int { 100 - min(100, max(0, usedPercent)) }
     var title: String {
@@ -24,6 +25,8 @@ struct Quota: Codable, Equatable {
         return meter.map { "\($0) · \(label)" } ?? label
     }
     var reset: Date? { resetsAt.map(Date.init(timeIntervalSince1970:)) }
+    enum RingLevel { case normal, low, critical }
+    var ringLevel: RingLevel { remaining < 10 ? .critical : remaining <= 30 ? .low : .normal }
     var menuWarning: String? {
         if remaining < 10 { return "Critical" }
         if remaining <= 25 { return "Low" }
@@ -48,10 +51,20 @@ struct UsageSnapshot: Codable {
     var providers: [ProviderReading]?
     var selectedName: String?
     var pinnedName: String?
+    var lastActivity: [String: Date]?
+    var monthly: MonthlyUsage?
+
+    func recentUse(_ name: String, at date: Date) -> Date? {
+        guard let last = lastActivity?[name], (0..<300).contains(date.timeIntervalSince(last)),
+              readings(at: date).contains(where: { $0.name == name && ($0.primary != nil || monthlyLabel(for: name, at: date) != nil) }) else { return nil }
+        return last
+    }
 
     func focus(at date: Date) -> ProviderReading? {
         let rows = readings(at: date)
-        if let pinned = rows.first(where: { $0.name == pinnedName }) { return pinned }
+        if let pinnedName, ["Codex", "Claude", "Cursor"].contains(pinnedName) {
+            return rows.first { $0.name == pinnedName } ?? ProviderReading(name: pinnedName)
+        }
         let selected = rows.first { $0.name == selectedName }
         if selected?.primary != nil { return selected }
         return rows.first { $0.primary != nil } ?? selected ?? rows.first
@@ -115,7 +128,7 @@ struct UsageSnapshot: Codable {
     func current(at now: Date) -> Self {
         guard let lastSuccess, lastSuccess <= now, !isStale(since: lastSuccess, at: now),
               (quotas.isEmpty && planType == nil) || quotaRefresh == lastSuccess,
-              buckets.isEmpty || tokenRefresh == lastSuccess else { return Self() }
+              buckets.isEmpty || tokenRefresh == lastSuccess else { return Self(pinnedName: pinnedName) }
         return self
     }
 
@@ -185,6 +198,19 @@ struct ProviderReading: Codable {
     var plan: String?
     var quotas: [Quota] = []
     var observedAt: Double?
+    var cursorTokens: Int64?
+    var tokenMonth: String?
+    var buildTokens: Int64?
+    var dashboardUnavailable: Bool?
+    var source: String?
+
+    var cliPlan: String?
+
+    var displayName: String {
+        if let plan, !plan.isEmpty { return "\(name) (\(plan))" }
+        if let cliPlan, !cliPlan.isEmpty { return "\(name) (CLI \(cliPlan))" }
+        return name
+    }
 
     var primary: Quota? {
         let general = quotas.filter { $0.meter == nil }
@@ -200,6 +226,12 @@ extension UsageSnapshot {
         return (providers ?? []).map { source in
             var reading = source
             let age = timestamp - (source.observedAt ?? lastSuccess.timeIntervalSince1970)
+            if (source.cursorTokens != nil || source.source == "Brave") && !(0..<600).contains(age) {
+                reading.cursorTokens = nil
+                reading.buildTokens = nil
+                reading.dashboardUnavailable = true
+                reading.source = nil
+            }
             reading.quotas = source.quotas.filter {
                 age >= 0 && age < 600 && (0...100).contains($0.usedPercent)
                     && ($0.resetsAt ?? .infinity) > timestamp
@@ -214,25 +246,43 @@ struct ActivityHistory {
     private var previous: [ProviderReading] = []
     private var events: [String: [Date]] = [:]
 
-    mutating func observe(_ readings: [ProviderReading], at now: Date) {
+    mutating func observe(_ readings: [ProviderReading], at now: Date, monthly: MonthlyUsage? = nil) {
         events = events.mapValues { $0.filter { now.timeIntervalSince($0) < 7 * 86400 } }
         for reading in readings {
-            guard let prior = previous.first(where: { $0.name == reading.name }),
-                  prior.plan == reading.plan else {
-                events[reading.name] = nil
-                continue
+            let name = reading.name
+            let prior = previous.first { $0.name == name && $0.plan == reading.plan }
+            if prior == nil { events[name] = nil }
+            var latest: Date?
+            if let monthly, monthly.month == UsageSnapshot.monthKey(now),
+               let timestamp = name == "Codex" ? monthly.codexLast : name == "Claude" ? monthly.claudeLast : nil {
+                let recorded = Date(timeIntervalSince1970: timestamp)
+                if (0..<604800).contains(now.timeIntervalSince(recorded)) { latest = recorded }
             }
-            let increased = reading.quotas.contains { quota in
-                prior.quotas.contains {
-                    $0.meter == quota.meter && $0.period == quota.period &&
-                    $0.windowDurationMins == quota.windowDurationMins &&
-                    $0.resetsAt == quota.resetsAt && $0.usedPercent < quota.usedPercent
+            if let prior {
+                let tokenIncrease = reading.tokenMonth == UsageSnapshot.monthKey(now)
+                    && reading.tokenMonth == prior.tokenMonth && prior.cursorTokens != nil
+                    && (reading.cursorTokens ?? 0) > (prior.cursorTokens ?? 0)
+                let quotaIncrease = reading.quotas.contains { quota in
+                    prior.quotas.contains {
+                        $0.meter == quota.meter && $0.period == quota.period &&
+                        $0.windowDurationMins == quota.windowDurationMins &&
+                        $0.resetsAt == quota.resetsAt && $0.resetDay == quota.resetDay &&
+                        $0.usedPercent < quota.usedPercent
+                    }
+                }
+                // Shared Grok pool movement alone cannot identify Cursor activity.
+                if tokenIncrease || (quotaIncrease && reading.cursorTokens == nil && (latest == nil || name == "Claude")) {
+                    latest = min(now, reading.observedAt.map(Date.init(timeIntervalSince1970:)) ?? now)
                 }
             }
-            if increased { events[reading.name, default: []].append(now) }
+            if let latest, latest > (events[name]?.last ?? .distantPast), latest <= now {
+                events[name, default: []].append(latest)
+            }
         }
         previous = readings
     }
+
+    var latest: [String: Date] { events.compactMapValues { $0.last } }
 
     func recent(_ name: String, at now: Date) -> Bool {
         guard let last = events[name]?.last else { return false }
@@ -275,9 +325,66 @@ struct LiveUsage: Decodable {
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: Keys.self)
-        providers = try? fields.decode([ProviderReading].self, forKey: .providers)
+        if var rows = try? fields.nestedUnkeyedContainer(forKey: .providers) {
+            var valid: [ProviderReading] = []
+            while !rows.isAtEnd {
+                let row = try rows.superDecoder()
+                if let reading = try? ProviderReading(from: row) { valid.append(reading) }
+            }
+            providers = valid
+        } else {
+            providers = nil
+        }
         quotas = try? fields.decode([Quota].self, forKey: .quotas)
         planType = try? fields.decode(String.self, forKey: .planType)
         buckets = try? fields.decode([TokenBucket].self, forKey: .buckets)
+    }
+}
+
+struct MonthlyUsage: Codable {
+    let month: String
+    var codex: Int64?
+    var claude: Int64?
+    var cursor: Int64?
+    var codexLast: Double?
+    var claudeLast: Double?
+}
+
+extension UsageSnapshot {
+    static var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }
+
+    static func monthKey(_ date: Date) -> String {
+        let parts = utc.dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", parts.year!, parts.month!)
+    }
+
+    func monthlyLabel(for name: String, at date: Date) -> String? {
+        guard let monthly, monthly.month == Self.monthKey(date),
+              let lastSuccess, lastSuccess <= date, !isStale(since: lastSuccess, at: date) else { return nil }
+        let count: Int64?
+        switch name {
+        case "Codex": count = monthly.codex
+        case "Claude": count = monthly.claude
+        case "Cursor":
+            guard let row = readings(at: date).first(where: { $0.name == name }),
+                  row.cursorTokens == monthly.cursor else { return nil }
+            count = monthly.cursor
+        default: return nil
+        }
+        guard let count, count >= 0 else { return nil }
+        return count.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)))
+    }
+
+    func monthlySource(for name: String, at date: Date) -> String {
+        guard monthlyLabel(for: name, at: date) != nil else { return "Unavailable" }
+        switch name {
+        case "Codex": return "This Mac"
+        case "Claude": return "Code only"
+        default: return "Dashboard"
+        }
     }
 }

@@ -1,6 +1,7 @@
 // Run from the repository root after creating build/.
 // swiftc -D WIDGET_PREVIEW -parse-as-library UsageSnapshot.swift QuotaRing.swift UsageWidget.swift Tests/widget-preview/main.swift -o build/widget-tests && build/widget-tests
 import SwiftUI
+import WidgetKit
 
 @main
 enum WidgetChecks {
@@ -25,6 +26,59 @@ enum WidgetChecks {
         precondition(entry.transitionDates.contains(Date(timeIntervalSince1970: stamp - 180).addingTimeInterval(600)))
         try draw(entry, .overview, "overview")
         try draw(entry, .single, "single")
+        var demo = usage
+        demo.lastActivity = ["Codex": now.addingTimeInterval(-120)]
+        demo.pinnedName = "Codex"
+        demo.buckets = [TokenBucket(startDate: UsageSnapshot.dayKey(now), tokens: 184000)]
+        demo.tokenRefresh = now
+        let sample = UsageEntry(date: now, usage: demo)
+        precondition(sample.transitionDates.contains(now.addingTimeInterval(180)))
+        precondition(demo.recentUse("Codex", at: now) != nil)
+        precondition(demo.recentUse("Codex", at: now.addingTimeInterval(180)) == nil)
+        try draw(sample, .overview, "overview-dark", dark: true)
+        try draw(sample, .single, "single-dark", dark: true)
+        try draw(sample, .detail, "detail-dark", dark: true)
+        let monthEnd = ISO8601DateFormatter().date(from: "2027-01-01T00:00:00Z")!
+        let before = UsageEntry(date: monthEnd.addingTimeInterval(-30), usage: usage)
+        precondition(before.transitionDates.contains(monthEnd))
+        precondition(RingMode.overview.families == [.systemMedium, .systemLarge])
+        precondition(RingMode.detail.families == [.systemMedium])
+        let showcase = UsageEntry.sample(at: now)
+        precondition(showcase.recentCount == 2)
+        precondition(UsageEntry(date: now.addingTimeInterval(300), usage: showcase.usage).recentCount == 0)
+        precondition(showcase.usage.monthlyLabel(for: "Codex", at: now) != nil)
+        for expanded in [false, true] {
+            let active = OverviewMetrics(expanded: expanded, recent: true)
+            let idle = OverviewMetrics(expanded: expanded, recent: false)
+            precondition(active.ring > idle.ring && active.tokenSize > idle.tokenSize)
+            precondition(active.inset == 0 && idle.inset > 0)
+        }
+        var labeled = showcase.usage
+        labeled.providers?[0].plan = "Pro Lite"
+        labeled.providers?[1].plan = nil
+        labeled.providers?[1].cliPlan = "Pro"
+        labeled.providers?[2].plan = "Super"
+        let labels = UsageEntry(date: now, usage: labeled)
+        precondition(labels.columns(for: .overview).map(\.displayName) == ["Codex (Pro Lite)", "Claude (CLI Pro)", "Cursor (Super)"])
+        try draw(labels, .overview, "plans", narrow: true)
+        try draw(labels, .single, "plans-single")
+        var one = showcase.usage
+        one.lastActivity = ["Codex": now.addingTimeInterval(-20)]
+        let singleActive = UsageEntry(date: now, usage: one)
+        precondition(singleActive.recentCount == 1)
+        try draw(singleActive, .overview, "compact-one", narrow: true)
+        try draw(singleActive, .overview, "expanded-one", large: true)
+        let example = UsageEntry(date: now, usage: showcase.usage)
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : "-light"
+            try draw(example, .overview, "compact" + suffix, dark: dark)
+            try draw(example, .overview, "expanded" + suffix, dark: dark, large: true)
+            try draw(example, .detail, "detailed" + suffix, dark: dark)
+            try draw(example, .single, "small" + suffix, dark: dark)
+        }
+        try draw(sample, .overview, "partial", large: true)
+        try draw(example, .overview, "compact-narrow", narrow: true)
+        try draw(example, .overview, "expanded-narrow", large: true, narrow: true)
         let expired = UsageEntry(date: now.addingTimeInterval(91), usage: usage)
         precondition(expired.columns(for: .single).first?.name == "Codex")
         usage.pinnedName = "Claude"
@@ -49,15 +103,16 @@ enum WidgetChecks {
     }
 
     @MainActor
-    static func draw(_ entry: UsageEntry, _ mode: RingMode, _ name: String) throws {
-        let width: CGFloat = mode == .single ? 170 : 364
-        let card = ProviderRings(entry: entry, mode: mode)
-            .padding(16).frame(width: width, height: 170)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 22))
-            .environment(\.colorScheme, .light)
+    static func draw(_ entry: UsageEntry, _ mode: RingMode, _ name: String, dark: Bool = false, large: Bool = false, narrow: Bool = false) throws {
+        let width: CGFloat = mode == .single ? 170 : narrow ? 329 : 364
+        let height: CGFloat = large ? width : narrow ? 155 : 170
+        let card = ProviderRings(entry: entry, mode: mode, expanded: large)
+            .padding(16).frame(width: width, height: height)
+            .background(dark ? Color(white: 0.13) : Color.white, in: RoundedRectangle(cornerRadius: 22))
+            .environment(\.colorScheme, dark ? .dark : .light)
         let renderer = ImageRenderer(content: card)
         renderer.scale = 2
-        guard let image = renderer.cgImage, image.width == Int(width * 2), image.height == 340,
+        guard let image = renderer.cgImage, image.width == Int(width * 2), image.height == Int(height * 2),
               let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         else { fatalError("Failed to render \(name)") }
         try png.write(to: URL(fileURLWithPath: "build/widget-\(name).png"))

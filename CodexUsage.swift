@@ -2,12 +2,12 @@ import Combine
 import SwiftUI
 import WidgetKit
 
-extension LiveUsage {
-    static func fetch() -> Self? {
-        guard let script = Bundle.main.url(forResource: "check-usage", withExtension: "py") else { return nil }
+enum UsageReader {
+    static func read<T: Decodable>(_ name: String, python: String = "/usr/bin/python3") -> T? {
+        guard let script = Bundle.main.url(forResource: name, withExtension: "py") else { return nil }
         let process = Process()
         let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.executableURL = URL(fileURLWithPath: python)
         process.arguments = ["-I", "-S", script.path]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -16,7 +16,7 @@ extension LiveUsage {
             let data = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             guard process.terminationStatus == 0 else { return nil }
-            return try JSONDecoder().decode(Self.self, from: data)
+            return try JSONDecoder().decode(T.self, from: data)
         } catch {
             return nil
         }
@@ -27,7 +27,10 @@ extension LiveUsage {
 final class UsageStore: ObservableObject {
     @Published private(set) var usage = UsageSnapshot()
     @Published private(set) var refreshing = false
-    @Published private(set) var tokensFailed = false
+    @Published private(set) var syncFailed = false
+    private var url = UsageSnapshot.cacheURL
+    private var reload: () -> Void = { WidgetCenter.shared.reloadAllTimelines() }
+    private var defaults: UserDefaults? = .standard
     @Published private(set) var now = Date()
 
     private var expiry: Task<Void, Never>?
@@ -36,16 +39,24 @@ final class UsageStore: ObservableObject {
     var readings: [ProviderReading] { usage.readings(at: now) }
     var focus: ProviderReading? { usage.focus(at: now) }
 
-    func recent(_ name: String) -> Bool { activity.recent(name, at: now) }
+    #if SWITCH_TEST
+    init(fixture: UsageSnapshot, url: URL, reload: @escaping () -> Void) {
+        self.url = url
+        self.reload = reload
+        defaults = nil
+        usage = fixture
+    }
+    #endif
 
     func select(_ name: String?) {
         now = Date()
         pin = name
-        UserDefaults.standard.set(name, forKey: "pinnedProvider")
+        defaults?.set(name, forKey: "pinnedProvider")
         publish()
     }
 
     init() {
+        usage.pinnedName = pin
         Task {
             while !Task.isCancelled {
                 await refresh()
@@ -58,14 +69,25 @@ final class UsageStore: ObservableObject {
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
-        let result = await Task.detached(priority: .utility) { LiveUsage.fetch() }.value
+        async let local = Task.detached(priority: .utility) { () -> MonthlyUsage? in
+            let python = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
+                .first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/usr/bin/python3"
+            return UsageReader.read("monthly", python: python)
+        }.value
+        let result: LiveUsage? = await Task.detached(priority: .utility) { UsageReader.read("check-usage") }.value
+        let report = await local
         NSLog("Codex Usage refresh completed: quotas=%d tokens=%d", result?.quotas != nil ? 1 : 0, result?.buckets != nil ? 1 : 0)
         now = Date()
-        tokensFailed = result?.buckets == nil
+
         usage = UsageSnapshot.refresh(quotas: result?.quotas, buckets: result?.buckets,
                                       planType: result?.planType, at: now)
         usage.attach(result?.providers ?? [], at: now)
-        activity.observe(readings, at: now)
+        let month = UsageSnapshot.monthKey(now)
+        var totals = report.flatMap { $0.month == month ? $0 : nil } ?? MonthlyUsage(month: month)
+        totals.cursor = readings.first { $0.name == "Cursor" && $0.tokenMonth == month }?.cursorTokens
+        usage.monthly = totals
+        activity.observe(readings, at: now, monthly: totals)
+        usage.lastActivity = activity.latest
         scheduleExpiry()
         publish()
     }
@@ -74,6 +96,7 @@ final class UsageStore: ObservableObject {
         expiry?.cancel()
         var dates = readings.flatMap { $0.quotas.compactMap(\.reset) }
         dates += readings.compactMap { $0.observedAt.map { Date(timeIntervalSince1970: $0 + 600) } }
+        dates += activity.latest.values.map { $0.addingTimeInterval(300) }
         if let checked = usage.lastSuccess { dates.append(checked.addingTimeInterval(600)) }
         guard let next = dates.filter({ $0 > now }).min() else { return }
         expiry = Task { [weak self] in
@@ -88,21 +111,29 @@ final class UsageStore: ObservableObject {
     private func publish() {
         usage.pinnedName = pin
         usage.selectedName = activity.selected(readings, pin: nil, at: now)?.name
-        guard let url = UsageSnapshot.cacheURL else { return }
+        guard let url else { syncFailed = true; return }
         do {
             try usage.save(to: url)
+            syncFailed = false
         } catch {
+            syncFailed = true
             NSLog("Codex Usage could not save the widget snapshot.")
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        reload()
     }
 }
 
+#if !SWITCH_TEST
 @main
+#endif
 enum CodexUsage {
     @MainActor
     static func main() {
         let app = NSApplication.shared
+        if let id = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: {
+               $0.processIdentifier != getpid() && !$0.isTerminated
+           }) { return }
         let controller = MenuBarController()
         app.delegate = controller
         withExtendedLifetime(controller) { app.run() }
@@ -132,34 +163,13 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private func updateButton() {
         guard let button = item.button else { return }
         let focus = store.focus
-        let name = focus?.name ?? "AI"
-        let plan = focus?.plan.map { " · \($0) plan" } ?? ""
-        let warning = store.readings.contains { row in
-            row.quotas.contains { $0.menuWarning != nil && !(row.name == name && $0 == focus?.primary) }
-        }
-        let prefix = store.readings.count > 1 ? name + " " : ""
-        button.imagePosition = .imageRight
-        button.title = prefix + (warning ? "⚠ " : "")
-        if let quota = focus?.primary {
-            let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let scheme: ColorScheme = dark ? .dark : .light
-            let renderer = ImageRenderer(content: QuotaBadge(quota: quota)
-                .environment(\.colorScheme, scheme))
-            renderer.scale = button.window?.backingScaleFactor ?? 2
-            let icon = renderer.nsImage
-            icon?.isTemplate = false
-            button.image = icon
-
-            let description = ["\(name) \(quota.title) allowance, \(quota.remaining)% remaining", quota.menuWarning, warning ? "Another allowance is low" : nil]
-                .compactMap { $0 }.joined(separator: " · ")
-            button.toolTip = description + plan
-            button.setAccessibilityLabel(description + plan)
-        } else {
-            let description = store.refreshing ? "\(name) usage loading" : "\(name) allowance unavailable"
-            button.image = NSImage(systemSymbolName: "circle.dotted", accessibilityDescription: nil)
-            button.toolTip = description + plan
-            button.setAccessibilityLabel(description + plan)
-        }
+        let name = focus?.displayName ?? "AI"
+        button.title = ""
+        button.image = StatusMark.image(for: focus, scale: button.window?.backingScaleFactor ?? 2)
+        let detail = focus?.primary.map { "\($0.title), \($0.remaining)% remaining" } ?? "Allowance unavailable"
+        let warning = store.readings.flatMap(\.quotas).contains { $0.menuWarning != nil && $0 != focus?.primary }
+        button.toolTip = name + " · " + detail + (warning ? " · Another allowance is low" : "")
+        button.setAccessibilityLabel(button.toolTip)
     }
 
     @objc private func toggleDetail() {
@@ -172,152 +182,110 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     }
 }
 
-private struct UsageDetail: View {
-    @ObservedObject var store: UsageStore
+struct StatusMark: View {
+    let provider: ProviderReading?
+
+    @MainActor static func image(for provider: ProviderReading?, scale: CGFloat) -> NSImage? {
+        let renderer = ImageRenderer(content: StatusMark(provider: provider))
+        renderer.scale = scale
+        let image = renderer.nsImage
+        image?.isTemplate = true
+        return image
+    }
 
     var body: some View {
-        let now = store.now
-        let usage = store.usage
-        let current = store.focus ?? ProviderReading(name: "AI usage")
-        let isCodex = current.name == "Codex"
-        VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: 4) {
+            ProviderMark(name: provider?.name ?? "", size: 17, monochrome: true)
+            if let quota = provider?.primary {
+                Circle().strokeBorder(.primary.opacity(0.3), lineWidth: 2)
+                    .overlay {
+                        Circle().trim(from: 0, to: CGFloat(quota.remaining) / 100)
+                            .stroke(lineWidth: 2).rotationEffect(.degrees(-90)).padding(1)
+                    }.frame(width: 16, height: 16)
+            } else {
+                Image(systemName: "circle.dotted")
+            }
+        }.frame(height: 19)
+    }
+}
+
+struct UsageDetail: View {
+    @ObservedObject var store: UsageStore
+    @State private var settings = false
+    @AppStorage("showRecentUsage") private var showRecent = true
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        return "Version \(version) (Build \(build))"
+    }
+
+    var body: some View {
+        let current = store.focus ?? ProviderReading(name: "AI Usage")
+        let last = store.usage.recentUse(current.name, at: store.now)
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(current.name).font(.headline)
-                Text(current.plan.map { "\($0) plan" } ?? "Plan unavailable")
-                    .font(.caption).foregroundStyle(.secondary)
+                ProviderMark(name: current.name, size: 25)
+                Text(current.displayName).font(.headline)
                 Spacer()
-                Button(store.refreshing ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise") {
+                if let quota = current.primary {
+                    Text("\(quota.remaining)% left").fontWeight(.semibold).foregroundStyle(quota.tint)
+                        .help(quota.title + " · " + quota.resetText)
+                }
+            }
+            if showRecent || current.primary == nil || store.syncFailed {
+                HStack {
+                    ActivityDot(last: last, unavailable: current.primary == nil || store.syncFailed)
+                    if store.syncFailed { Text("Couldn’t update widgets") }
+                    else if current.primary == nil { Text(store.refreshing ? "Refreshing…" : "Allowance unavailable") }
+                    else if let last { Text("Used \(last, style: .relative) ago") }
+                    else { Text("No recent usage detected") }
+                }.foregroundStyle(.secondary).font(.caption)
+            }
+            Divider()
+            if settings {
+                Toggle("Show recent usage in menu", isOn: $showRecent)
+                Text("Green means recent usage within five minutes. Monthly totals use UTC. Codex includes local subagents. Claude Code excludes web chats. A dash means the count is unavailable.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Done") { settings = false }.keyboardShortcut(",", modifiers: .command)
+            } else {
+                choice(nil)
+                ForEach(["Codex", "Claude", "Cursor"], id: \.self) { choice($0) }
+                Divider()
+                action(store.refreshing ? "Refreshing…" : "Refresh", "arrow.clockwise", "r") {
                     Task { await store.refresh() }
-                }
-                .disabled(store.refreshing)
-            }
-            if store.readings.count > 1 || store.pin != nil {
-                Picker("Menu and widgets", selection: Binding(
-                    get: { store.pin ?? "" }, set: { store.select($0.isEmpty ? nil : $0) }
-                )) {
-                    Text("Automatic").tag("")
-                    ForEach(store.readings, id: \.name) { Text($0.name).tag($0.name) }
-                    if let pin = store.pin, !store.readings.contains(where: { $0.name == pin }) {
-                        Text("\(pin) unavailable").tag(pin)
-                    }
-                }
+                }.disabled(store.refreshing)
+                action("Settings…", "gearshape", ",") { settings = true }
+                action("Quit", "power", "q") { NSApp.terminate(nil) }
             }
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Allowance").font(.subheadline.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                    if store.recent(current.name) {
-                        Label("Recent usage", systemImage: "clock")
-                            .font(.caption)
-                    }
-                    if current.quotas.isEmpty {
-                        Text(store.refreshing ? "Loading quotas…" : "Allowance unavailable")
-                            .foregroundStyle(.secondary)
-                        if store.focus == nil {
-                            Text("Install a supported CLI or open its app, then refresh.").font(.caption)
-                        } else if current.name == "Cursor" {
-                            Link("Check usage in Cursor", destination: URL(string: "https://cursor.com/settings")!)
-                        } else {
-                            Text(isCodex ? "Check the Codex CLI sign-in and refresh." :
-                                 "Check Claude Code sign-in and the status line setup in the guide.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    ForEach(Array(current.quotas.enumerated()), id: \.offset) { _, quota in
-                        quotaRow(quota)
-                    }
-                    if isCodex {
-                        Divider()
-                        Text("Token usage").font(.subheadline.weight(.semibold))
-                            .accessibilityAddTraits(.isHeader)
-                        VStack(spacing: 5) {
-                            tokenRow("Today", days: 1, now: now)
-                            tokenRow("Last 7 days", days: 7, now: now)
-                        }
-                        if usage.tokenRefresh != nil,
-                           store.tokensFailed || usage.isStale(since: usage.tokenRefresh, at: now) {
-                            Label("Token counts are stale", systemImage: "clock")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    ForEach(store.readings.filter { $0.name != current.name }, id: \.name) { row in
-                        Divider()
-                        Button { store.select(row.name) } label: {
-                            HStack {
-                                if let quota = row.primary {
-                                    QuotaBadge(quota: quota, diameter: 42, showsPercent: true)
-                                } else {
-                                    Image(systemName: "circle.dotted").frame(width: 42)
-                                }
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(row.name + " · " + (row.plan ?? "Plan unavailable"))
-                                    Text(row.primary?.title ?? "Allowance unavailable")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                    if store.recent(row.name) { Text("Recent usage").font(.caption) }
-                                    if let low = row.quotas.min(by: { $0.remaining < $1.remaining }),
-                                       let warning = low.menuWarning {
-                                        Text(low.title + " · " + warning).font(.caption.bold())
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: "pin")
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).help("Pin " + row.name)
-                    }
-                }
-                .padding(.trailing, 4)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 380)
-            Divider()
-            HStack(alignment: .firstTextBaseline) {
-                Text(usage.lastSuccess.map {
-                    "Checked \($0.formatted(date: .abbreviated, time: .shortened))"
-                } ?? "No successful refresh yet")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(usage.lastSuccess.map {
-                    "Last check: \($0.formatted(date: .abbreviated, time: .shortened))"
-                } ?? "No successful refresh yet")
+            Text(version).font(.caption).foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain).padding(14).frame(width: 264)
+    }
+
+    private func choice(_ name: String?) -> some View {
+        Button { store.select(name) } label: {
+            HStack(spacing: 9) {
+                Image(systemName: "checkmark").opacity(store.pin == name ? 1 : 0).frame(width: 14)
+                if let name { ProviderMark(name: name) }
+                else { Image(systemName: "shuffle").frame(width: 17) }
+                Text(store.readings.first { $0.name == name }?.displayName ?? name ?? "Automatic")
                 Spacer()
-                Button("Quit") { NSApplication.shared.terminate(nil) }
-                    .accessibilityLabel("Quit Codex Usage")
-            }
-        }
-        .padding(16)
-        .frame(width: 350)
+            }.frame(height: 21).contentShape(Rectangle())
+        }.accessibilityAddTraits(store.pin == name ? .isSelected : [])
     }
 
-    private func tokenRow(_ title: String, days: Int, now: Date) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(tokenValue(days: days, now: now))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func tokenValue(days: Int, now: Date) -> String {
-        if let value = store.usage.menuTokens(days: days, ending: now) { return value }
-        return store.refreshing && store.usage.tokenRefresh == nil ? "Loading…" : "Unavailable"
-    }
-
-    private func quotaRow(_ quota: Quota) -> some View {
-        HStack(spacing: 12) {
-            QuotaBadge(quota: quota, diameter: 54, showsPercent: true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(quota.title).fontWeight(.medium)
-                Text(quota.resetText).font(.caption).foregroundStyle(.secondary)
-                if let warning = quota.warning {
-                    Label(warning, systemImage: "exclamationmark.triangle").font(.caption.bold())
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(quota.title), \(quota.remaining)% remaining. \(quota.resetText). \(quota.warning ?? "")")
+    private func action(_ title: String, _ symbol: String, _ key: KeyEquivalent,
+                        run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 9) {
+                Image(systemName: symbol).frame(width: 17)
+                Text(title)
+                Spacer()
+                Text("⌘" + String(key.character).uppercased()).foregroundStyle(.secondary)
+            }.frame(height: 21).contentShape(Rectangle())
+        }.keyboardShortcut(key, modifiers: .command)
     }
 }

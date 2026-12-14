@@ -1,0 +1,55 @@
+#!/usr/bin/python3 -I
+"""Brave native messaging host. Accept a single bounded report per invocation."""
+import json
+import os
+from pathlib import Path
+import runpy
+import stat
+import struct
+import sys
+import tempfile
+import time
+
+
+def receive():
+    size, = struct.unpack('=I', sys.stdin.buffer.read(4))
+    if size > 1024:
+        return {}
+    payload = json.loads(sys.stdin.buffer.read(size))
+    if isinstance(payload, dict) and set(payload) in ({'cursor','build','reset','used'}, {'claude'}, {'cursor','build','reset','used','month'}):
+        if payload.get('month') != time.strftime('%Y-%m', time.gmtime()):
+            payload.pop('month', None)
+        return payload
+    return {}
+
+
+def save(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = path.parent.lstat()
+    if not (stat.S_ISDIR(directory.st_mode) and directory.st_uid == os.getuid()
+            and not directory.st_mode & 0o077):
+        raise PermissionError
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as stream:
+        try:
+            json.dump(data, stream)
+            stream.flush()
+            os.replace(stream.name, path)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] != ['chrome-extension://anofelbncadjahibnncjkeeokappbhfp/']:
+        sys.exit(1)
+    helper = runpy.run_path(str(Path(__file__).with_name('check-usage.py')))
+    try:
+        sample = receive()
+    except (ValueError, struct.error, RecursionError):
+        sample = {}
+    sample['observedAt'] = time.time()
+    claude = 'claude' in sample
+    parse = helper['claude_dashboard' if claude else 'grok_reading']
+    ok = bool(parse(sample, sample['observedAt']))
+    save(helper['CLAUDE_DASHBOARD' if claude else 'GROK'], sample if ok else {})
+    response = json.dumps({'ok':ok}).encode()
+    sys.stdout.buffer.write(struct.pack('=I',len(response)) + response)
