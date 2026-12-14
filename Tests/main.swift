@@ -198,3 +198,13 @@ precondition(tracking.latest["Cursor"] == boundary)
 precondition(claude.displayName == "Claude (Pro)")
 precondition(ProviderReading(name: "Cursor", cursorTokens: 1).displayName == "Cursor")
 precondition(ProviderReading(name: "Claude", source: "Brave", cliPlan: "Pro").displayName == "Claude (CLI Pro)")
+
+var remoteActivity = ActivityHistory()
+let oldLogs = MonthlyUsage(month: "2026-12", codex: 250, codexLast: tick.addingTimeInterval(-86400).timeIntervalSince1970)
+let baseline = ProviderReading(name: "Codex", quotas: [Quota(usedPercent: 20, windowDurationMins: 300, resetsAt: nil)])
+var increased = baseline
+increased.quotas = [Quota(usedPercent: 30, windowDurationMins: 300, resetsAt: nil)]
+remoteActivity.observe([baseline], at: tick, monthly: oldLogs)
+precondition(!remoteActivity.recent("Codex", at: tick))
+remoteActivity.observe([increased], at: boundary, monthly: oldLogs)
+precondition(remoteActivity.latest["Codex"] == boundary, "Old local logs must not mask a fresh quota increase")

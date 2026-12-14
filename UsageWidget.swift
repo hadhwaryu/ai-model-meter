@@ -75,6 +75,8 @@ struct RingColumn {
 extension UsageEntry {
     var focusName: String? { usage.focus(at: date)?.name }
 
+    var overviewCards: [RingColumn] { columns(for: .overview) }
+
     var recentCount: Int {
         usage.readings(at: date).filter { usage.recentUse($0.name, at: date) != nil }.count
     }
@@ -198,10 +200,11 @@ struct ProviderRings: View {
             }
             let layout = expanded ? AnyLayout(VStackLayout(spacing: 7)) : AnyLayout(HStackLayout(spacing: 5))
             layout {
-                ForEach(entry.usage.readings(at: entry.date).prefix(3), id: \.name) { reading in
-                    let column = RingColumn(name: reading.name, displayName: reading.displayName, quota: reading.primary)
-                    let recent = entry.usage.recentUse(reading.name, at: entry.date) != nil
-                    let selected = entry.focusName == reading.name
+                let cards = entry.overviewCards
+                ForEach(cards.indices, id: \.self) { index in
+                    let column = cards[index]
+                    let recent = entry.usage.recentUse(column.name, at: entry.date) != nil
+                    let selected = entry.focusName == column.name
                     let metrics = OverviewMetrics(expanded: expanded, recent: recent)
                     overviewCell(column, metrics: metrics)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

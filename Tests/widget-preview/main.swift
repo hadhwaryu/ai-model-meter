@@ -89,6 +89,8 @@ enum WidgetChecks {
         usage.providers = [codex]
         let solo = UsageEntry(date: now, usage: usage)
         precondition(solo.columns(for: .overview).compactMap(\.quota) == [daily, weekly])
+        precondition(solo.overviewCards.map(\.quota) == [daily, weekly])
+        try draw(solo, .overview, "solo-expanded", large: true)
         try draw(solo, .detail, "detail")
         let monthly = Quota(usedPercent: 25, windowDurationMins: nil, resetsAt: stamp + 864000,
                             meter: "Spend", period: "monthly")
