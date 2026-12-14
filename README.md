@@ -1,8 +1,22 @@
 # AI Model Meter for macOS
 
-The menu bar shows the selected provider’s symbol and remaining allowance. Click to switch providers, refresh, change the activity label or check the running version and build.
+Check how much AI usage you have left without leaving your Mac’s menu bar. Pin Codex, Claude or Cursor, or let the app follow recent activity. Add the Overview widget to compare reset windows and monthly tokens.
 
-[Install](#install-from-source) · [Read the widget](#read-the-widget) · [Privacy](#data-and-privacy) · [Troubleshoot](#troubleshooting) · [Development](#development)
+![Compact Overview with sample Codex, Claude and Cursor readings](docs/images/overview.png)
+
+*Sample data from the widget tests. The Cursor ring shows the shared Grok allowance when connected. It does not measure a personal Cursor quota.*
+
+[Install](#install) · [Provider setup](docs/providers.md) · [Privacy](#data-and-privacy) · [Troubleshoot](#troubleshooting) · [Development](#development)
+
+## Install
+
+You need **macOS 14 or later**, a supported provider and Apple’s Command Line Tools, even for a downloaded copy. The app runs its usage helper with `/usr/bin/python3`. If needed, run `xcode-select --install` in Terminal and finish the installer.
+
+Check [GitHub Releases](https://github.com/hadhwaryu/ai-model-meter/releases) for a signed build. If there’s no matching app ZIP, [build from source](#install-from-source). GitHub’s automatic source archives contain code only.
+
+1. Check **About This Mac**. Choose `AI-Model-Meter-arm64.zip` for Apple silicon or `AI-Model-Meter-x86_64.zip` for Intel when available. Compare `shasum -a 256 ~/Downloads/AI-Model-Meter-*.zip` with the digest for that file in the release notes.
+2. Double-click the ZIP and move **AI Model Meter.app** into the Applications folder inside your home folder (`~/Applications`). Create that folder if needed.
+3. Sign in to a [supported provider](docs/providers.md), then open the app. Click the ring near the clock and choose **Refresh**. If macOS blocks the app, check the download and report the warning. Keep Gatekeeper enabled.
 
 ## Choose what to track
 
@@ -14,9 +28,9 @@ See [provider setup and limitations](docs/providers.md) for Claude Code status l
 
 ## Install from source
 
-This is a local build for **macOS 14 or later**. You need Apple’s Command Line Tools with the macOS 14 SDK or newer and a supported provider. Codex readings require the signed-in Codex CLI. The app uses the developer tools’ Python 3 at runtime. The build signs the app locally. For distribution, see [Developer ID signing and notarization](docs/release.md).
+The local build uses the macOS 14 SDK or newer and an ad hoc signature. Maintainers can follow the [Developer ID release guide](docs/release.md).
 
-1. Open Terminal. If the developer tools are missing, run `xcode-select --install` and finish the installer.
+1. Install the tools listed [above](#install).
 2. Sign in to your provider. For Codex, sign in to Codex. The app checks the CLI bundled with ChatGPT in /Applications first, then the Homebrew locations listed below.
 3. Build and launch from Terminal.
 
@@ -31,7 +45,7 @@ Look near the clock for the ring. Click it and choose **Refresh** to check the f
 
 ### Optional Brave dashboard support
 
-For dashboard plans and limits, quit the app and place the built **AI Model Meter.app** in `~/Applications`. Run `/usr/bin/python3 -I -S Dashboard/install.py` from this checkout. In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpacked**, and select the printed folder. Sign in to the Claude and Grok accounts you want to track. Launch the installed app. For an existing setup, quit the previous app, update any login item and Claude status line paths to use the new name, run the same installer with `--update`, then reload the extension in Brave.
+This optional setup also requires a source checkout. For dashboard plans and limits, quit the app and place the built **AI Model Meter.app** in `~/Applications`. Run `/usr/bin/python3 -I -S Dashboard/install.py` from this checkout. In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpacked**, and select the printed folder. Sign in to the Claude and Grok accounts you want to track. Launch the installed app. For an existing setup, quit the previous app, update any login item and Claude status line paths to use the new name, run the same installer with `--update`, then reload the extension in Brave.
 
 The extension opens temporary background dashboard tabs every five minutes. It sends plan labels, usage percentages, reset times and product totals to the local native host. It uses your signed-in browser sessions. Dashboard accounts may differ from CLI accounts. Click the extension to retry after a failed Grok report. Remove the extension to stop polling. To remove the bridge, remove only its `local.ai_usage.grok.json` registration under Brave’s NativeMessagingHosts folder, `~/.local/bin/ai-usage-grok`, and the Bridge and Grok Extension folders under `~/Library/Application Support/AI Usage`.
 
@@ -54,8 +68,9 @@ The app saves a selection before requesting a widget reload. macOS schedules the
 ## Data and privacy
 
 ```mermaid
-flowchart LR
+flowchart TD
     CLI["Signed-in Codex CLI"] -->|Plan and quotas| App["Menu bar app"]
+    Brave["Optional Brave dashboards"] -->|Local reports| App
     Sessions -->|Monthly token totals| App
     App --> Menu["Ring and popover"]
     App -->|Writes usage.json| Cache["Local snapshot"]
@@ -66,9 +81,11 @@ The app starts the [CLI helper](check-usage.py) on launch, about every two minut
 
 The [snapshot](UsageSnapshot.swift) stores the plan type, allowance windows, daily counts, monthly totals, activity and refresh timestamps in `~/Library/Application Support/Codex Usage Monitor/usage.json`. The widget reads that file. The app restricts the folder and file to the current macOS user. It stores no sign-in credentials. The snapshot is unencrypted and visible to processes running as that user.
 
+Optional integrations can also write `claude-limits.json`, `claude-dashboard.json` and `grok.json` beside the snapshot. The Claude status line cache includes a local account fingerprint. Provider tools and signed-in browser tabs may contact their services.
+
 **Monthly coverage** — This Mac includes Codex sessions, archives and subagents across local accounts. Claude Code totals cover local logs only. Claude web is excluded. Cursor uses a validated dashboard month when the dashboard bridge is installed. The shared Grok allowance is separate from Cursor tokens.
 
-**Switching Codex accounts?** Click **Refresh** after you sign out or switch. Each refresh replaces the snapshot. Missing readings clear instead of carrying over from the previous account. A failed refresh clears both readings. Until the app refreshes and macOS redraws the widget, an earlier reading may still be visible. If macOS blocks both saving and deleting the snapshot, the previous file can remain on disk. The widget stops using it after ten minutes. Remove the widget before sharing your screen if that matters.
+**Switching Codex accounts?** Click **Refresh** after you sign out or switch. Each refresh replaces the snapshot. Missing readings clear instead of carrying over from the previous account. A failed refresh can leave readings unavailable. Until the app refreshes and macOS redraws the widget, an earlier reading may still be visible. If macOS blocks both saving and deleting the snapshot, the previous file can remain on disk. The widget stops using it after ten minutes. Remove the widget before sharing your screen if that matters.
 
 ## Troubleshooting
 
@@ -79,7 +96,9 @@ The [snapshot](UsageSnapshot.swift) stores the plan type, allowance windows, dai
 | Widget lags behind the menu | Check the menu selection and make sure only one copy is running. Leave the app running while macOS schedules the redraw. |
 | CLI works only in Terminal | The app ignores shell PATH. Use the ChatGPT bundle or a native CLI at `/opt/homebrew/bin/codex` or `/usr/local/bin/codex`. Symlinks must stay under the same installation prefix. Custom Node version managers are unsupported. |
 
-To uninstall, quit the app, remove the widget and move the built app and snapshot to the Trash. Your Codex CLI installation is separate.
+To uninstall, quit the app and remove the widget. Disconnect any Claude status line command and [Brave integration](#optional-brave-dashboard-support) you installed. Move the app and its usage files listed above to the Trash. Leave your provider installations and session logs in place.
+
+[Report an issue](https://github.com/hadhwaryu/ai-model-meter/issues) with your macOS version, chip, app build and steps to reproduce. Omit account details, tokens, logs and real snapshots.
 
 ## Development
 

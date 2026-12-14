@@ -4,12 +4,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
-cp release.sh "$fixture/"
+cp App-Info.plist Widget-Info.plist release.sh "$fixture/"
 cd "$fixture"
 export PATH="$fixture:$PATH" TRACE="$fixture/trace"
 unset APPLE_SIGNING_IDENTITY APPLE_NOTARY_PROFILE
 cat > build.sh <<'BUILD'
 mkdir -p "$1/AI Model Meter.app/Contents/PlugIns/AIModelMeterWidget.appex"
+app="$1/AI Model Meter.app/Contents"
+cp App-Info.plist "$app/Info.plist"
+mkdir -p "$app/PlugIns/AIModelMeterWidget.appex/Contents"
+cp Widget-Info.plist "$app/PlugIns/AIModelMeterWidget.appex/Contents/Info.plist"
 BUILD
 cat > mock <<'MOCK'
 #!/bin/bash
@@ -28,6 +32,12 @@ reject() {
     [[ -z "$(find . -name 'AI-Model-Meter-*.zip' -print)" ]]
 }
 
+bash release.sh --check
+[[ ! -e $TRACE ]]
+cp Widget-Info.plist original.plist
+plutil -replace CFBundleVersion -string mismatch Widget-Info.plist
+reject --check
+mv original.plist Widget-Info.plist
 reject --notarize
 export APPLE_SIGNING_IDENTITY='Developer ID Application: Example (TEST)'
 reject --notarize

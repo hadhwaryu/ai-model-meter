@@ -1,11 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ $# != 1 || ${1:-} != --notarize ]]; then
-    echo "Usage: bash release.sh --notarize (uploads the signed app to Apple)" >&2
+if [[ $# != 1 || ( ${1:-} != --notarize && ${1:-} != --check ) ]]; then
+    echo "Usage: bash release.sh --check (offline) or --notarize (uploads the signed app to Apple)" >&2
     exit 2
 fi
-if [[ ${APPLE_SIGNING_IDENTITY:-} != "Developer ID Application: "?* || -z ${APPLE_NOTARY_PROFILE:-} ]]; then
+if [[ $1 == --notarize ]] && [[ ${APPLE_SIGNING_IDENTITY:-} != "Developer ID Application: "?* || -z ${APPLE_NOTARY_PROFILE:-} ]]; then
     echo "Set APPLE_SIGNING_IDENTITY and APPLE_NOTARY_PROFILE as described in docs/release.md" >&2
     exit 2
 fi
@@ -15,6 +15,19 @@ stage=$(mktemp -d "$PWD/build/release.XXXXXXXX")
 app="$stage/AI Model Meter.app"
 widget="$app/Contents/PlugIns/AIModelMeterWidget.appex"
 bash build.sh "$stage"
+for key in CFBundleShortVersionString CFBundleVersion; do
+    version=$(plutil -extract "$key" raw "$app/Contents/Info.plist")
+    widget_version=$(plutil -extract "$key" raw "$widget/Contents/Info.plist")
+    if [[ -z $version || $version != "$widget_version" ]]; then
+        echo "App and widget must have matching $key" >&2
+        exit 1
+    fi
+done
+if [[ $1 == --check ]]; then
+    echo "Local build checks passed. No Apple submission. Do not distribute this build."
+    exit 0
+fi
+
 sign=(codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime --timestamp)
 "${sign[@]}" --entitlements Widget.entitlements "$widget"
 "${sign[@]}" "$app"
