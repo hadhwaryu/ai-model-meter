@@ -14,9 +14,9 @@ struct UsageEntry: TimelineEntry {
         let cursor = Quota(usedPercent: 4, windowDurationMins: 10080, resetsAt: stamp + 432000)
         var usage = UsageSnapshot(quotas: [weekly, short], quotaRefresh: now, lastSuccess: now)
         usage.providers = [
-            ProviderReading(name: "Codex", plan: "Pro", quotas: [weekly, short]),
+            ProviderReading(name: "Codex", plan: "Pro Lite", quotas: [weekly, short]),
             ProviderReading(name: "Claude", plan: "Pro", quotas: [claude]),
-            ProviderReading(name: "Cursor", quotas: [cursor], cursorTokens: 70_400_000)
+            ProviderReading(name: "Cursor", plan: "Super", quotas: [cursor], cursorTokens: 70_400_000)
         ]
         usage.monthly = MonthlyUsage(month: UsageSnapshot.monthKey(now), codex: 8_432_100,
                                      claude: 3_211_000, cursor: 70_400_000)
