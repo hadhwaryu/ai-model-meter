@@ -60,3 +60,8 @@ sparseWeek.buckets = [
 precondition(sparseWeek.reportedTokens(days: 7, ending: now)?.total == 15)
 precondition(sparseWeek.reportedTokens(days: 7, ending: now)?.reportedDays == 2)
 print("Usage model checks passed")
+
+let oneDay = UsageSnapshot(buckets: [TokenBucket(startDate: UsageSnapshot.dayKey(now), tokens: 42)])
+precondition(oneDay.menuTokens(days: 7, ending: now) == "42 · 1/7 days")
+precondition(oneDay.menuTokens(days: 1, ending: now) == "42")
+precondition(snapshot.menuTokens(days: 7, ending: now) == nil)

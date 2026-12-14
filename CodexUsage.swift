@@ -154,59 +154,100 @@ private struct UsageDetail: View {
             HStack {
                 Text("Codex usage").font(.headline)
                 Spacer()
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
-                    .labelStyle(.iconOnly)
-                    .disabled(store.refreshing)
+                Button(store.refreshing ? "Refreshing…" : "Refresh", systemImage: "arrow.clockwise") {
+                    Task { await store.refresh() }
+                }
+                .disabled(store.refreshing)
             }
+            Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Allowance").font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
                     if usage.quotas.isEmpty {
                         Text(store.refreshing ? "Loading quotas…" : "Quota unavailable")
                             .foregroundStyle(.secondary)
-                    } else if store.quotasFailed || usage.quotaIsStale(at: now) {
-                        Text("Quota values are stale").font(.caption).foregroundStyle(.orange)
+                        if store.quotasFailed && !store.refreshing {
+                            Text("Check that the Codex CLI is signed in, then refresh.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     ForEach(Array(usage.quotas.enumerated()), id: \.offset) { _, quota in
-                        VStack(alignment: .leading, spacing: 4) {
-                            LabeledContent(quota.title, value: "\(quota.remaining)% left")
-                            ProgressView(value: Double(quota.remaining), total: 100)
-                                .tint(quota.tint)
-                                .accessibilityLabel("\(quota.title) allowance remaining")
-                            Text(quota.resetText).foregroundStyle(.secondary)
-                                .font(.caption)
-                            if let warning = quota.warning {
-                                Text(warning).font(.caption).foregroundStyle(quota.tint)
-                            }
-                        }
+                        quotaRow(quota, stale: store.quotasFailed || usage.quotaIsStale(at: now, for: [quota]))
                     }
                     Divider()
-                    LabeledContent("Tokens today", value: usage.tokens(days: 1, ending: now)?.formatted() ?? "Unavailable")
-                    if let summary = usage.reportedTokens(days: 7, ending: now) {
-                        LabeledContent("Last 7 days", value: summary.total.formatted())
-                        if summary.reportedDays < 7 {
-                            Text("\(summary.reportedDays) of 7 days reported")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        LabeledContent("Last 7 days", value: "Unavailable")
+                    Text("Token usage").font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    VStack(spacing: 5) {
+                        tokenRow("Today", days: 1, now: now)
+                        tokenRow("Last 7 days", days: 7, now: now)
                     }
                     if usage.tokenRefresh != nil,
                        store.tokensFailed || usage.isStale(since: usage.tokenRefresh, at: now) {
-                        Text("Token values are stale").font(.caption).foregroundStyle(.orange)
+                        Label("Token counts are stale", systemImage: "clock")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .padding(.trailing, 3)
+                .padding(.trailing, 4)
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: 380)
-            Text(usage.lastSuccess.map {
-                "Last successful refresh: \($0.formatted(date: .abbreviated, time: .shortened))"
-            } ?? "Waiting for first successful refresh")
-            .font(.caption).foregroundStyle(.secondary)
             Divider()
-            Button("Quit Codex Usage") { NSApplication.shared.terminate(nil) }
+            HStack(alignment: .firstTextBaseline) {
+                Text(usage.lastSuccess.map {
+                    "Updated \($0.formatted(date: .abbreviated, time: .shortened))"
+                } ?? "No successful refresh yet")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(usage.lastSuccess.map {
+                    "Last successful refresh: \($0.formatted(date: .abbreviated, time: .shortened))"
+                } ?? "No successful refresh yet")
+                Spacer()
+                Button("Quit") { NSApplication.shared.terminate(nil) }
+                    .accessibilityLabel("Quit Codex Usage")
+            }
         }
-        .padding(18)
-        .frame(width: 370)
+        .padding(16)
+        .frame(width: 350)
+    }
+
+    private func tokenRow(_ title: String, days: Int, now: Date) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(tokenValue(days: days, now: now))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func tokenValue(days: Int, now: Date) -> String {
+        if let value = store.usage.menuTokens(days: days, ending: now) { return value }
+        return store.refreshing && store.usage.tokenRefresh == nil ? "Loading…" : "Unavailable"
+    }
+
+    private func quotaRow(_ quota: Quota, stale: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(quota.title).fontWeight(.medium)
+                Spacer(minLength: 8)
+                Text("\(quota.remaining)% left").monospacedDigit().fixedSize()
+            }
+            ProgressView(value: Double(quota.remaining), total: 100)
+                .tint(stale ? .secondary : quota.tint)
+                .accessibilityHidden(true)
+            Text(stale ? "Stale · \(quota.resetText)" : quota.resetText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let warning = quota.warning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

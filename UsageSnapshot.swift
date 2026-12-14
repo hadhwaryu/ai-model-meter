@@ -78,6 +78,12 @@ struct UsageSnapshot: Codable {
         return format.string(from: date)
     }
 
+    func menuTokens(days: Int, ending now: Date) -> String? {
+        guard let summary = reportedTokens(days: days, ending: now) else { return nil }
+        let total = summary.total.formatted()
+        return summary.reportedDays == days ? total : "\(total) · \(summary.reportedDays)/\(days) days"
+    }
+
     func tokens(days: Int, ending now: Date) -> Int64? {
         guard let summary = reportedTokens(days: days, ending: now),
               summary.reportedDays == days else { return nil }
