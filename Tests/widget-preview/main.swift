@@ -44,7 +44,7 @@ enum WidgetChecks {
         precondition(RingMode.overview.families == [.systemMedium, .systemLarge])
         precondition(RingMode.detail.families == [.systemMedium])
         let showcase = UsageEntry.sample(at: now)
-        precondition(showcase.overviewCards.map(\.displayName) == ["Codex (Pro Lite)", "Claude (Pro)", "Cursor (Super)"], "Gallery plan labels")
+        precondition(showcase.overviewCards.map(\.displayName) == ["Codex (Pro Lite)", "Claude (Pro)", "Grok Build (Super)"], "Gallery plan labels")
         try draw(showcase, .overview, "gallery-compact", narrow: true)
         try draw(showcase, .overview, "gallery-expanded", large: true)
         precondition(showcase.recentCount == 2)
@@ -62,7 +62,7 @@ enum WidgetChecks {
         labeled.providers?[1].cliPlan = "Max"
         labeled.providers?[2].plan = "Super"
         let labels = UsageEntry(date: now, usage: labeled)
-        precondition(labels.columns(for: .overview).map(\.displayName) == ["Codex (Pro Lite)", "Claude (Pro)", "Cursor (Super)"])
+        precondition(labels.columns(for: .overview).map(\.displayName) == ["Codex (Pro Lite)", "Claude (Pro)", "Grok Build (Super)"])
         try draw(labels, .overview, "plans", narrow: true)
         try draw(labels, .single, "plans-single")
         var one = showcase.usage

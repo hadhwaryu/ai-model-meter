@@ -2,11 +2,11 @@
 
 # AI Model Meter for macOS
 
-Check how much AI usage you have left without leaving your Mac’s menu bar. Pin Codex, Claude or Cursor, or let the app follow recent activity. Add the Overview widget to compare reset windows and monthly tokens.
+Check how much AI usage you have left without leaving your Mac’s menu bar. Pin Codex, Claude or Grok Build, or let the app follow recent activity. Add the Overview widget to compare reset windows and monthly tokens.
 
-![Compact Overview with sample Codex, Claude and Cursor readings](docs/images/overview.png)
+![Compact Overview with sample Codex, Claude and Grok Build readings](docs/images/overview.png)
 
-*Sample data from the widget tests. The Cursor ring shows the shared Grok allowance when connected. It does not measure a personal Cursor quota.*
+*Sample data from the widget tests. The Grok Build ring shows the shared Grok allowance when connected. It does not measure a personal Grok Build quota.*
 
 [Install](#install) · [Release notes](docs/release-notes.md) · [Provider setup](docs/providers.md) · [Privacy](#data-and-privacy) · [Troubleshoot](#troubleshooting) · [Development](#development)
 
@@ -34,7 +34,7 @@ The Overview widget outlines the selected provider. Green with a **Recent** labe
 
 *The menu and widget previews use synthetic readings.*
 
-See [provider setup and limitations](docs/providers.md) for Claude Code status line setup and Cursor plan support. The app never calculates a reset date from the name of a plan.
+See [provider setup and limitations](docs/providers.md) for Claude Code status line setup and Grok Build plan support. The app never calculates a reset date from the name of a plan.
 
 ## Install from source
 
@@ -99,7 +99,7 @@ The [snapshot](UsageSnapshot.swift) stores the plan type, allowance windows, dai
 
 Optional integrations can also write `claude-limits.json`, `claude-dashboard.json` and `grok.json` beside the snapshot. The Claude status line cache includes a local account fingerprint. Provider tools and signed-in browser tabs may contact their services.
 
-**Monthly coverage** — This Mac includes Codex sessions, archives and subagents across local accounts. Claude Code totals cover local logs only. Claude web is excluded. Cursor uses a validated dashboard month when the dashboard bridge is installed. The shared Grok allowance is separate from Cursor tokens.
+**Monthly coverage** — This Mac includes Codex sessions, archives and subagents across local accounts. Claude Code totals cover local logs only. Claude web is excluded. Grok Build uses a validated dashboard month when the dashboard bridge is installed. The shared Grok allowance is separate from the desktop token count, which excludes terminal usage.
 
 **Switching Codex accounts?** Click **Refresh** after you sign out or switch. Each refresh replaces the snapshot. Missing readings clear instead of carrying over from the previous account. A failed refresh can leave readings unavailable. Until the app refreshes and macOS redraws the widget, an earlier reading may still be visible. If macOS blocks both saving and deleting the snapshot, the previous file can remain on disk. The widget stops using it after ten minutes. Remove the widget before sharing your screen if that matters.
 

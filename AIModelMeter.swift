@@ -285,7 +285,7 @@ struct UsageDetail: View {
                 Image(systemName: "checkmark").opacity(store.pin == name ? 1 : 0).frame(width: 14)
                 if let name { ProviderMark(name: name) }
                 else { Image(systemName: "shuffle").frame(width: 17) }
-                Text(store.readings.first { $0.name == name }?.displayName ?? name ?? "Automatic")
+                Text(store.readings.first { $0.name == name }?.displayName ?? name.map { ProviderReading(name: $0).displayName } ?? "Automatic")
                 Spacer()
             }.frame(height: 21).contentShape(Rectangle())
         }.accessibilityAddTraits(store.pin == name ? .isSelected : [])
