@@ -1,4 +1,4 @@
-# AI Model Meter 1.0 (build 19)
+# AI Model Meter 1.0 (build 20)
 
 Release candidate for Apple silicon Macs running macOS 14 or later.
 
