@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
     <key>CFBundleIdentifier</key><string>local.codex-usage-monitor.widget</string>
-    <key>CFBundleName</key><string>AI Usage Widget</string>
-    <key>CFBundleDisplayName</key><string>AI Usage</string>
-    <key>CFBundleExecutable</key><string>CodexUsageWidget</string>
+    <key>CFBundleName</key><string>AI Model Meter Widget</string>
+    <key>CFBundleDisplayName</key><string>AI Model Meter</string>
+    <key>CFBundleExecutable</key><string>AIModelMeterWidget</string>
     <key>CFBundlePackageType</key><string>XPC!</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>CFBundleVersion</key><string>17</string>

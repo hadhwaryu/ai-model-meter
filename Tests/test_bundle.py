@@ -12,7 +12,7 @@ class DashboardInstall(unittest.TestCase):
     def test_clean_registration(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            resources = home / "Applications/AI Usage.app/Contents/Resources"
+            resources = home / "Applications/AI Model Meter.app/Contents/Resources"
             resources.mkdir(parents=True)
             subprocess.run(["/usr/bin/python3", "-I", "-S", ROOT/"Dashboard/package.py", resources], check=True)
             for filename in ("host.py", "check-usage.py"):
@@ -23,6 +23,7 @@ class DashboardInstall(unittest.TestCase):
             support = home/"Library/Application Support"
             ext = support/"AI Usage/Grok Extension"
             manifest = json.loads((ext/"manifest.json").read_text())
+            self.assertEqual(manifest["name"], "AI Model Meter for Claude and Grok")
             digest = hashlib.sha256(base64.b64decode(manifest["key"])).hexdigest()[:32]
             identity = ''.join(chr(97+int(c,16)) for c in digest)
             registration = support/"BraveSoftware/Brave-Browser/NativeMessagingHosts/local.ai_usage.grok.json"

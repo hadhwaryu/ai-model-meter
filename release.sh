@@ -12,8 +12,8 @@ fi
 
 mkdir -p build
 stage=$(mktemp -d "$PWD/build/release.XXXXXXXX")
-app="$stage/AI Usage.app"
-widget="$app/Contents/PlugIns/CodexUsageWidget.appex"
+app="$stage/AI Model Meter.app"
+widget="$app/Contents/PlugIns/AIModelMeterWidget.appex"
 bash build.sh "$stage"
 sign=(codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime --timestamp)
 "${sign[@]}" --entitlements Widget.entitlements "$widget"
@@ -31,7 +31,7 @@ xcrun stapler staple "$app"
 xcrun stapler validate "$app"
 codesign --verify --deep --strict "$app"
 spctl --assess --type execute --verbose "$app"
-archive="$stage/Codex-Usage-$(uname -m).zip"
+archive="$stage/AI-Model-Meter-$(uname -m).zip"
 ditto -c -k --keepParent "$app" "$stage/stapled.zip"
 mv "$stage/stapled.zip" "$archive"
 shasum -a 256 "$archive"

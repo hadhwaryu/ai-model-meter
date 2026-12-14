@@ -154,7 +154,7 @@ struct ProviderRings: View {
                 }
             } else {
                 Text("Usage unavailable").font(.headline)
-                Text("Open AI Usage to refresh.").foregroundStyle(.secondary)
+                Text("Open AI Model Meter to refresh.").foregroundStyle(.secondary)
             }
         }
         .font(.caption2).lineLimit(1).minimumScaleFactor(0.72)
@@ -185,7 +185,7 @@ struct ProviderRings: View {
     private var overview: some View {
         VStack(spacing: expanded ? 8 : 4) {
             HStack {
-                Text(entry.preview ? "AI Usage · Sample" : "AI Usage").font(.headline)
+                Text(entry.preview ? "AI Model Meter · Sample" : "AI Model Meter").font(.headline)
                 Spacer(minLength: 4)
             }
             let layout = expanded ? AnyLayout(VStackLayout(spacing: 7)) : AnyLayout(HStackLayout(spacing: 5))

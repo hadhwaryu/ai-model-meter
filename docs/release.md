@@ -21,7 +21,7 @@ bash release.sh --notarize
 
 Each run uses a new directory under `build/release.*`. The script signs the widget with its sandbox entitlements, then signs the containing app. Both use hardened runtime and secure timestamps. After Apple accepts the submission, the script staples and validates the ticket, checks the signature and Gatekeeper assessment, and prints the final ZIP path and SHA-256 digest.
 
-Only distribute **Codex-Usage-ARCH.zip** from a successful run. The intermediate `submission.zip` has no stapled ticket. If Apple rejects a submission, check the run’s `notary.json` and request details with `xcrun notarytool log SUBMISSION_ID --keychain-profile "$APPLE_NOTARY_PROFILE"`. A 30-minute wait timeout does not cancel Apple’s processing. Check the submission before retrying.
+Only distribute **AI-Model-Meter-ARCH.zip** from a successful run. The intermediate `submission.zip` has no stapled ticket. If Apple rejects a submission, check the run’s `notary.json` and request details with `xcrun notarytool log SUBMISSION_ID --keychain-profile "$APPLE_NOTARY_PROFILE"`. A 30-minute wait timeout does not cancel Apple’s processing. Check the submission before retrying.
 
 ## Check the downloaded build
 
