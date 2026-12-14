@@ -141,8 +141,22 @@ activity.observe([codex, cursor], at: now)
 precondition(activity.selected([codex, cursor], pin: "Claude", at: now)?.name == "Codex")
 try multi.save(to: file)
 precondition(UsageSnapshot.load(from: file, at: now).readings(at: now).last?.plan == "Pro")
-print("Usage model checks passed")
 
 let malformed = Data(#"{"planType":"plus","quotas":[{"usedPercent":"bad"}],"buckets":[{}],"providers":[{"name":"Claude","plan":"Max","quotas":[]}]}"#.utf8)
 let decoded = try JSONDecoder().decode(LiveUsage.self, from: malformed)
 precondition(decoded.providers?.first?.plan == "Max" && decoded.quotas == nil && decoded.buckets == nil)
+
+for badQuota in [true, false] {
+    let quotaJSON = badQuota ? #"{"usedPercent":"bad"}"# : #"{"usedPercent":44,"windowDurationMins":10080}"#
+    let tokenJSON = badQuota ? #"{"startDate":"\#(UsageSnapshot.dayKey(now))","tokens":19}"# : #"{"tokens":"bad"}"#
+    let payload = Data(#"{"planType":"plus","quotas":[\#(quotaJSON)],"buckets":[\#(tokenJSON)]}"#.utf8)
+    let live = try JSONDecoder().decode(LiveUsage.self, from: payload)
+    var fresh = UsageSnapshot.refresh(quotas: live.quotas, buckets: live.buckets, planType: live.planType, at: now)
+    fresh.attach([], at: now)
+    try fresh.save(to: file)
+    let cached = UsageSnapshot.load(from: file, at: now)
+    precondition(cached.menuTokens(days: 1, ending: now) == (badQuota ? "19" : nil))
+    precondition(cached.focus(at: now)?.primary?.remaining == (badQuota ? nil : 56))
+    precondition(cached.planName(at: now) == (badQuota ? nil : "Plus"))
+}
+print("Usage model checks passed")
