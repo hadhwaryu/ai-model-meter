@@ -47,6 +47,15 @@ struct UsageSnapshot: Codable {
     var planType: String?
     var providers: [ProviderReading]?
     var selectedName: String?
+    var pinnedName: String?
+
+    func focus(at date: Date) -> ProviderReading? {
+        let rows = readings(at: date)
+        if let pinned = rows.first(where: { $0.name == pinnedName }) { return pinned }
+        let selected = rows.first { $0.name == selectedName }
+        if selected?.primary != nil { return selected }
+        return rows.first { $0.primary != nil } ?? selected ?? rows.first
+    }
 
     func planName(at now: Date) -> String? {
         guard let quotaRefresh, !isStale(since: quotaRefresh, at: now) else { return nil }
@@ -251,5 +260,24 @@ extension UsageSnapshot {
         }
         providers = rows
         if !rows.isEmpty { lastSuccess = now }
+    }
+}
+
+struct LiveUsage: Decodable {
+    let providers: [ProviderReading]?
+    let planType: String?
+    let quotas: [Quota]?
+    let buckets: [TokenBucket]?
+
+    // Decode independent feeds separately so a malformed Codex window cannot
+    // erase a successful plan lookup for another provider.
+    private enum Keys: CodingKey { case providers, planType, quotas, buckets }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Keys.self)
+        providers = try? fields.decode([ProviderReading].self, forKey: .providers)
+        quotas = try? fields.decode([Quota].self, forKey: .quotas)
+        planType = try? fields.decode(String.self, forKey: .planType)
+        buckets = try? fields.decode([TokenBucket].self, forKey: .buckets)
     }
 }

@@ -175,8 +175,7 @@ extension UsageEntry {
         if mode == .overview, providers.count > 1 {
             return providers.prefix(3).map { RingColumn(name: $0.name, plan: $0.plan, quota: $0.primary) }
         }
-        guard let focus = providers.first(where: { $0.name == usage.selectedName }) ?? providers.first
-        else { return [] }
+        guard let focus = usage.focus(at: date) else { return [] }
         let windows = focus.quotas.filter { $0.meter == nil || $0.meter == "Spend" }
         if mode != .single, windows.count > 1 {
             return windows.prefix(3).map { RingColumn(name: focus.name, plan: focus.plan, quota: $0) }

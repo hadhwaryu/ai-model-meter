@@ -1,4 +1,5 @@
 """Read provider plan and allowance data through trusted local CLIs."""
+import hashlib
 import json
 import math
 import os
@@ -213,7 +214,16 @@ def claude_quotas(limits, now):
     return quotas
 
 
-def store_limits(path, payload, now):
+def account_key(reply):
+    email, org = reply.get("email"), reply.get("orgId")
+    if reply.get("loggedIn") is True and all(isinstance(v, str) and v.strip() for v in (email, org)):
+        return hashlib.sha256(json.dumps([email, org]).encode()).hexdigest()
+
+
+def store_limits(path, payload, now, account):
+    key = account_key(account)
+    if not key:
+        return
     limits = payload.get("rate_limits") if isinstance(payload, dict) else None
     # Only emit the fields we understand, never the original status line input.
     sanitized = clean_limits(limits, now)
@@ -224,14 +234,17 @@ def store_limits(path, payload, now):
         return
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
         try:
-            json.dump({"observedAt": now, "limits": sanitized}, stream)
+            json.dump({"account": key, "observedAt": now, "limits": sanitized}, stream)
             stream.flush()
             os.replace(stream.name, path)
         finally:
             Path(stream.name).unlink(missing_ok=True)
 
 
-def load_limits(path, now):
+def load_limits(path, now, account):
+    key = account_key(account)
+    if not key:
+        return None, []
     try:
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
             info = os.fstat(stream.fileno())
@@ -239,11 +252,21 @@ def load_limits(path, now):
                     and not info.st_mode & 0o077 and info.st_size <= 4096):
                 data = json.load(stream)
                 observed = data.get("observedAt") if isinstance(data, dict) else None
-                if type(observed) in (int, float) and now - 600 < observed <= now:
+                if type(observed) in (int, float) and now - 600 < observed <= now and data.get("account") == key:
                     return observed, claude_quotas(data.get("limits"), now)
     except (OSError, ValueError, RecursionError):
         pass
     return None, []
+
+
+def status(executable, arguments):
+    output = subprocess.run(
+        [executable, *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, cwd="/", env=dict(cli_environment(), HOME=str(HOME)),
+        timeout=5, check=True,
+    )
+    reply = json.loads(output.stdout)
+    return reply
 
 
 def discover(codex):
@@ -261,18 +284,13 @@ def discover(codex):
         if not executable:
             continue
         try:
-            output = subprocess.run(
-                [executable, *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, cwd="/", env=dict(cli_environment(), HOME=str(HOME)),
-                timeout=5, check=True,
-            )
-            reply = json.loads(output.stdout)
+            reply = status(executable, arguments)
             if not isinstance(reply, dict):
                 continue
             if plan := agent_plan(name, reply):
                 entry["plan"] = plan
             if name == "Claude" and reply.get("loggedIn") is True:
-                observed, quotas = load_limits(LIMITS, time.time())
+                observed, quotas = load_limits(LIMITS, time.time(), reply)
                 if quotas:
                     entry.update(observedAt=observed, quotas=quotas)
         except (OSError, ValueError, subprocess.SubprocessError, RecursionError):
@@ -285,8 +303,13 @@ if __name__ == "__main__":
         if os.environ.get("CLAUDE_CONFIG_DIR", str(HOME / ".claude")) != str(HOME / ".claude"):
             sys.exit(0)
         try:
-            store_limits(LIMITS, json.loads(sys.stdin.buffer.read(1024 * 1024)), time.time())
-        except (OSError, ValueError, RecursionError):
+            payload = json.loads(sys.stdin.buffer.read(1024 * 1024))
+            executable = find_agent("claude")
+            if executable:
+                reply = status(executable, ["auth", "status", "--json"])
+                if isinstance(reply, dict):
+                    store_limits(LIMITS, payload, time.time(), reply)
+        except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
             pass
         sys.exit(0)
     executable = find_codex()

@@ -2,12 +2,7 @@ import Combine
 import SwiftUI
 import WidgetKit
 
-private struct LiveUsage: Decodable {
-    let providers: [ProviderReading]?
-    let planType: String?
-    let quotas: [Quota]?
-    let buckets: [TokenBucket]?
-
+extension LiveUsage {
     static func fetch() -> Self? {
         guard let script = Bundle.main.url(forResource: "check-usage", withExtension: "py") else { return nil }
         let process = Process()
@@ -39,7 +34,7 @@ final class UsageStore: ObservableObject {
     private var activity = ActivityHistory()
     @Published private(set) var pin = UserDefaults.standard.string(forKey: "pinnedProvider")
     var readings: [ProviderReading] { usage.readings(at: now) }
-    var focus: ProviderReading? { activity.selected(readings, pin: pin, at: now) }
+    var focus: ProviderReading? { usage.focus(at: now) }
 
     func recent(_ name: String) -> Bool { activity.recent(name, at: now) }
 
@@ -91,7 +86,8 @@ final class UsageStore: ObservableObject {
     }
 
     private func publish() {
-        usage.selectedName = focus?.name
+        usage.pinnedName = pin
+        usage.selectedName = activity.selected(readings, pin: nil, at: now)?.name
         guard let url = UsageSnapshot.cacheURL else { return }
         do {
             try usage.save(to: url)

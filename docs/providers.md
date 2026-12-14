@@ -24,7 +24,7 @@ If you already have a status line script, you can insert this command before it 
 exec 0< <(tee >(/usr/bin/python3 -I -S '/Applications/Codex Usage.app/Contents/Resources/check-usage.py' --claude-statusline))
 ```
 
-Only validated rate limits and a receipt timestamp are written to the private file `~/Library/Application Support/Codex Usage Monitor/claude-limits.json`. The helper ignores custom Claude configuration directories. It does not read conversation files. Status line data does not identify an account. Before switching accounts, stop forwarding, close old sessions and allow ten minutes for previous samples to expire. Remove the forwarding command to disconnect.
+Validated rate limits, a receipt timestamp and a SHA-256 fingerprint of the signed-in email and organization ID are written to the private file `~/Library/Application Support/Codex Usage Monitor/claude-limits.json`. The helper ignores custom Claude configuration directories. It does not read conversation files. Status line data does not identify an account. The helper checks the default CLI login on receipt and again on refresh. Missing or mismatched identities suppress cached limits. The fingerprint is a local account identifier, not encryption. Close old sessions before switching accounts because a running session can still send fresh samples for its original login. Remove the forwarding command to disconnect.
 
 When available, the helper accepts five-hour and seven-day limits and a gateway spend limit with a reported daily, weekly or monthly period. It rounds fractional consumption up to a whole percent. Reset dates come from the provider. Refreshing the menu reads the latest sample without extending its lifetime. A status line refresh is not proof of an active conversation.
 

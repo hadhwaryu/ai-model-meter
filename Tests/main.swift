@@ -142,3 +142,7 @@ precondition(activity.selected([codex, cursor], pin: "Claude", at: now)?.name ==
 try multi.save(to: file)
 precondition(UsageSnapshot.load(from: file, at: now).readings(at: now).last?.plan == "Pro")
 print("Usage model checks passed")
+
+let malformed = Data(#"{"planType":"plus","quotas":[{"usedPercent":"bad"}],"buckets":[{}],"providers":[{"name":"Claude","plan":"Max","quotas":[]}]}"#.utf8)
+let decoded = try JSONDecoder().decode(LiveUsage.self, from: malformed)
+precondition(decoded.providers?.first?.plan == "Max" && decoded.quotas == nil && decoded.buckets == nil)

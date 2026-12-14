@@ -25,6 +25,13 @@ enum WidgetChecks {
         precondition(entry.transitionDates.contains(Date(timeIntervalSince1970: stamp - 180).addingTimeInterval(600)))
         try draw(entry, .overview, "overview")
         try draw(entry, .single, "single")
+        let expired = UsageEntry(date: now.addingTimeInterval(91), usage: usage)
+        precondition(expired.columns(for: .single).first?.name == "Codex")
+        usage.pinnedName = "Claude"
+        let pinned = UsageEntry(date: expired.date, usage: usage)
+        precondition(pinned.columns(for: .detail).first?.name == "Claude")
+        precondition(pinned.columns(for: .detail).first?.quota == nil)
+        usage.pinnedName = nil
         usage.providers = [codex]
         let solo = UsageEntry(date: now, usage: usage)
         precondition(solo.columns(for: .overview).compactMap(\.quota) == [daily, weekly])
