@@ -21,7 +21,7 @@ This is a local build for **macOS 14 or later**. You need Apple’s Command Line
 3. Build and launch from Terminal.
 
 ```sh
-git clone https://github.com/hadhwaryu/codex-usage-mac.git ai-model-meter
+git clone https://github.com/hadhwaryu/ai-model-meter.git
 cd ai-model-meter
 bash build.sh
 open "build/AI Model Meter.app"
