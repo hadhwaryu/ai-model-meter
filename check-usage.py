@@ -1,11 +1,15 @@
-"""Fetch quota windows and daily usage through the signed-in Codex app server."""
+"""Read provider plan and allowance data through trusted local CLIs."""
+import hashlib
 import json
+import math
 import os
+import pwd
 from pathlib import Path
 import queue
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -147,10 +151,171 @@ def read_usage(executable):
                 server.kill()
 
 
-if __name__ == "__main__":
+HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
+LIMITS = HOME / "Library/Application Support/Codex Usage Monitor/claude-limits.json"
+
+
+def find_agent(name):
+    for prefix in (HOME / ".local", Path("/opt/homebrew"), Path("/usr/local")):
+        target = trusted_executable(prefix / "bin" / name, prefix)
+        try:
+            if target and all(safe_permissions(parent) for parent in prefix.parents):
+                return target
+        except OSError:
+            continue
+    return None
+
+
+def agent_plan(provider, reply):
+    if provider == "Claude":
+        if reply.get("loggedIn") is not True:
+            return None
+        tier = reply.get("subscriptionType")
+        allowed = ("Free", "Pro", "Max", "Team", "Enterprise")
+    else:
+        tier = reply.get("subscriptionTier")
+        allowed = ("Hobby", "Free", "Pro", "Pro+", "Ultra", "Teams", "Business", "Enterprise")
+    if isinstance(tier, str):
+        return next((item for item in allowed if item.lower() == tier.lower()), None)
+
+
+def clean_limits(limits, now):
+    sanitized = {}
+    if not isinstance(limits, dict):
+        return sanitized
+    for key in ("five_hour", "seven_day", "spend_limit"):
+        value = limits.get(key)
+        if not isinstance(value, dict):
+            continue
+        used, reset = value.get("used_percentage"), value.get("resets_at")
+        if not (type(used) in (int, float) and 0 <= used <= 100
+                and type(reset) in (int, float) and now < reset < now + 366 * 86400):
+            continue
+        # Round consumption up so the remaining allowance isn't overstated.
+        quota = {"used_percentage": math.ceil(used), "resets_at": reset}
+        if key == "spend_limit":
+            period = value.get("period")
+            if period not in ("daily", "weekly", "monthly"):
+                continue
+            quota["period"] = period
+        sanitized[key] = quota
+    return sanitized
+
+
+def claude_quotas(limits, now):
+    minutes = {"five_hour": 300, "seven_day": 10080}
+    quotas = []
+    for key, value in clean_limits(limits, now).items():
+        quota = {"usedPercent": value["used_percentage"], "windowDurationMins": minutes.get(key),
+                 "resetsAt": value["resets_at"]}
+        if key == "spend_limit":
+            quota.update(meter="Spend", period=value["period"])
+        quotas.append(quota)
+    return quotas
+
+
+def account_key(reply):
+    email, org = reply.get("email"), reply.get("orgId")
+    if reply.get("loggedIn") is True and all(isinstance(v, str) and v.strip() for v in (email, org)):
+        return hashlib.sha256(json.dumps([email, org]).encode()).hexdigest()
+
+
+def store_limits(path, payload, now, account):
+    key = account_key(account)
+    if not key:
+        return
+    limits = payload.get("rate_limits") if isinstance(payload, dict) else None
+    # Only emit the fields we understand, never the original status line input.
+    sanitized = clean_limits(limits, now)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = path.parent.lstat()
+    if not (stat.S_ISDIR(directory.st_mode) and directory.st_uid == os.getuid()
+            and not directory.st_mode & 0o077):
+        return
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        try:
+            json.dump({"account": key, "observedAt": now, "limits": sanitized}, stream)
+            stream.flush()
+            os.replace(stream.name, path)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+
+
+def load_limits(path, now, account):
+    key = account_key(account)
+    if not key:
+        return None, []
     try:
-        executable = find_codex()
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+            info = os.fstat(stream.fileno())
+            if (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                    and not info.st_mode & 0o077 and info.st_size <= 4096):
+                data = json.load(stream)
+                observed = data.get("observedAt") if isinstance(data, dict) else None
+                if type(observed) in (int, float) and now - 600 < observed <= now and data.get("account") == key:
+                    return observed, claude_quotas(data.get("limits"), now)
+    except (OSError, ValueError, RecursionError):
+        pass
+    return None, []
+
+
+def status(executable, arguments):
+    output = subprocess.run(
+        [executable, *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, cwd="/", env=dict(cli_environment(), HOME=str(HOME)),
+        timeout=5, check=True,
+    )
+    reply = json.loads(output.stdout)
+    return reply
+
+
+def discover(codex):
+    providers = [{"name": "Codex", "quotas": []}] if codex else []
+    for name, binary, arguments in (
+        ("Claude", "claude", ["auth", "status", "--json"]),
+        ("Cursor", "cursor-agent", ["about", "--format", "json"]),
+    ):
+        executable = find_agent(binary)
+        if not executable and not any((root / (name + ".app")).is_dir()
+                                      for root in (Path("/Applications"), HOME / "Applications")):
+            continue
+        entry = {"name": name, "quotas": []}
+        providers.append(entry)
+        if not executable:
+            continue
+        try:
+            reply = status(executable, arguments)
+            if not isinstance(reply, dict):
+                continue
+            if plan := agent_plan(name, reply):
+                entry["plan"] = plan
+            if name == "Claude" and reply.get("loggedIn") is True:
+                observed, quotas = load_limits(LIMITS, time.time(), reply)
+                if quotas:
+                    entry.update(observedAt=observed, quotas=quotas)
+        except (OSError, ValueError, subprocess.SubprocessError, RecursionError):
+            continue
+    return providers
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--claude-statusline"]:
+        if os.environ.get("CLAUDE_CONFIG_DIR", str(HOME / ".claude")) != str(HOME / ".claude"):
+            sys.exit(0)
+        try:
+            payload = json.loads(sys.stdin.buffer.read(1024 * 1024))
+            executable = find_agent("claude")
+            if executable:
+                reply = status(executable, ["auth", "status", "--json"])
+                if isinstance(reply, dict):
+                    store_limits(LIMITS, payload, time.time(), reply)
+        except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+            pass
+        sys.exit(0)
+    executable = find_codex()
+    try:
         result = read_usage(executable) if executable else {}
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         result = {}
+    result["providers"] = discover(bool(executable))
     json.dump(result, sys.stdout)

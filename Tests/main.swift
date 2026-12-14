@@ -105,4 +105,44 @@ do {
     preconditionFailure("Invalid snapshot should fail encoding")
 } catch EncodingError.invalidValue { }
 precondition(!FileManager.default.fileExists(atPath: file.path), "Failed replacement must invalidate prior data")
+
+let stamp = now.timeIntervalSince1970
+let claude = ProviderReading(name: "Claude", plan: "Pro", quotas: [freshDaily, resetWeekly], observedAt: stamp)
+var dashboard = UsageSnapshot(lastSuccess: now, providers: [claude])
+precondition(dashboard.readings(at: afterWeeklyReset).first?.quotas == [freshDaily])
+precondition(dashboard.readings(at: now.addingTimeInterval(600)).isEmpty)
+let month = Quota(usedPercent: 44, windowDurationMins: nil, resetsAt: nil, meter: "Spend", period: "monthly")
+precondition(month.title == "Spend · Monthly")
+precondition(Quota(usedPercent: 44, windowDurationMins: 43200, resetsAt: nil).title == "30-day")
+
+let codex = ProviderReading(name: "Codex", quotas: [hourly, resetWeekly], observedAt: stamp)
+let cursor = ProviderReading(name: "Cursor")
+var activity = ActivityHistory()
+activity.observe([codex, claude, cursor], at: now)
+precondition(activity.selected([codex, claude, cursor], pin: nil, at: now)?.name == "Codex")
+var busy = claude
+busy.quotas[0] = Quota(usedPercent: 15, windowDurationMins: 1440, resetsAt: freshDaily.resetsAt)
+activity.observe([codex, busy, cursor], at: now)
+precondition(activity.selected([codex, busy, cursor], pin: nil, at: now)?.name == "Claude")
+precondition(activity.selected([codex, busy, cursor], pin: "Cursor", at: now)?.primary == nil)
+precondition(activity.recent("Claude", at: now))
+precondition(!activity.recent("Claude", at: now.addingTimeInterval(600)))
+
+var multi = signedOut
+multi.attach([cursor, claude], at: now)
+precondition(multi.current(at: now).readings(at: now).count == 2)
+precondition(multi.quotas.isEmpty && multi.planType == nil)
+var withCodex = onlyQuota
+withCodex.attach([cursor], at: now)
+precondition(withCodex.readings(at: now).first?.plan == "Pro")
+precondition(withCodex.readings(at: now).first?.primary == nil)
+precondition(activity.selected([codex, busy], pin: nil, at: now.addingTimeInterval(301))?.name == "Claude")
+activity.observe([codex, cursor], at: now)
+precondition(activity.selected([codex, cursor], pin: "Claude", at: now)?.name == "Codex")
+try multi.save(to: file)
+precondition(UsageSnapshot.load(from: file, at: now).readings(at: now).last?.plan == "Pro")
 print("Usage model checks passed")
+
+let malformed = Data(#"{"planType":"plus","quotas":[{"usedPercent":"bad"}],"buckets":[{}],"providers":[{"name":"Claude","plan":"Max","quotas":[]}]}"#.utf8)
+let decoded = try JSONDecoder().decode(LiveUsage.self, from: malformed)
+precondition(decoded.providers?.first?.plan == "Max" && decoded.quotas == nil && decoded.buckets == nil)
