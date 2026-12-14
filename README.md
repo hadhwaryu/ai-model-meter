@@ -6,9 +6,9 @@ The menu bar shows the selected provider’s symbol and remaining allowance. Cli
 
 ## Choose what to track
 
-Existing small and medium placements follow the menu as Single and Detailed. Add **Single** for one ring, **Detailed** for up to three limits, or **Overview** for a stable column per detected provider. Overview expands to show limits when there is just one provider. The percentage is the allowance left. Each reset is shown in local time. A dotted ring means the provider did not supply a usable limit.
+Choose **Overview** in Compact (medium) or Expanded (large). The percentage is the allowance left. Each reset is shown in local time. A dotted ring means the provider did not supply a usable limit.
 
-Overview outlines the selected provider. A mint background and green dot mark usage detected within five minutes. WidgetKit may pause the pulse. The large Overview adds reset details. Gray means no recent increase was detected. Red means the allowance is unavailable. Choose a provider to pin it for the menu, Single and Detailed. Choose **Automatic** to follow recent increases in reported consumption. The app favors providers with usable quotas, then the latest increase within five minutes, then the number of polling intervals with increases over the past week while running. The latest activity timestamps are shared with the widget. This detects changes between checks, not individual messages or live sessions. Codex keeps its weekly ring when available. Hover over the icon to check for another low allowance.
+Overview outlines the selected provider. A mint background and green dot mark usage detected within five minutes. WidgetKit may pause the pulse. The large Overview adds reset details. Gray means no recent increase was detected. Red means the allowance is unavailable. Choose a provider to pin it for the menu. Choose **Automatic** to follow recent increases in reported consumption. The app favors providers with usable quotas, then the latest increase within five minutes, then the number of polling intervals with increases over the past week while running. The latest activity timestamps are shared with the widget. This detects changes between checks, not individual messages or live sessions. Codex keeps its weekly ring when available. Hover over the icon to check for another low allowance.
 
 See [provider setup and limitations](docs/providers.md) for Claude Code status line setup and Cursor plan support. The app never calculates a reset date from the name of a plan.
 
@@ -31,16 +31,16 @@ Look near the clock for the ring. Click it and choose **Refresh** to check the f
 
 ### Add the desktop widget
 
-Right-click the desktop, choose **Edit Widgets**, search for **Codex Usage**, then add **Single**, **Detailed** or **Overview**. Keep the menu bar app running. macOS decides when to redraw widgets.
+Right-click the desktop, choose **Edit Widgets**, search for **AI Usage** (or **Codex Usage** for a source build), then choose either size of **Overview**. Keep the menu bar app running. macOS decides when to redraw widgets.
 
 ## Read the widget
 
 | Reading | Meaning |
 | --- | --- |
-| Enterprise | The plan reported by the CLI. The label disappears when the plan is missing, unrecognized or ten minutes old. |
+| Enterprise | The plan reported by the provider CLI or supported dashboard. The label disappears when the plan is missing, unrecognized or ten minutes old. |
 | 18% | Weekly allowance remaining. Green means 31–100%, orange means 10–30%, and red means 0–9%. |
 | Resets | The next reported reset in your Mac’s local time. |
-| Tokens this month | UTC calendar month to date in Overview and Detailed. A dash means unavailable. |
+| Tokens this month | UTC calendar month to date in Overview. A dash means unavailable. |
 | Dotted ring | No usable quota. Expired windows disappear at reset and readings expire after ten minutes. |
 
 The app saves a selection before requesting a widget reload. macOS schedules the redraw. A manual selection stays selected even if that provider has no usable data.
@@ -96,3 +96,5 @@ The [model tests](Tests/main.swift) cover thresholds, stale readings, token cove
 Codex Usage is an independent project.
 
 The standard build uses local CLIs. Dashboard/upgrade.sh is only for existing dashboard-enabled AI Usage installations with the matching Brave extension and native host. It preserves their extra readers. Monthly totals scan local session logs with Python 3, preferring Homebrew when present. Compressed logs require Python with zstd support.
+
+For dashboard upgrades, update the existing native host with Dashboard/host.py and the existing extension with Dashboard/reader.js, Dashboard/worker.js and Dashboard/claude.js, then reload the extension in Brave. The host accepts earlier reports without plan badges. Dashboard support requires the existing dashboard-enabled installation.

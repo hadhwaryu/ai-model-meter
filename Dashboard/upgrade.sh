@@ -19,12 +19,21 @@ for item in Contents/Info.plist "$ext/Contents/Info.plist"; do
 done
 resources="$out/Contents/Resources"
 cp monthly.py Dashboard/host.py "$resources/"
-cp Dashboard/{worker,reader}.js "$resources/extension/"
+cp Dashboard/{worker,reader,claude}.js "$resources/extension/"
 # Retain the installed Grok and Claude readers without replacing upstream helpers.
 if ! grep -q 'tokenMonth=data.get("month")' "$resources/check-usage.py"; then
     sed -i '' 's/cursorTokens=data\["cursor"\],/cursorTokens=data["cursor"], tokenMonth=data.get("month"),/' "$resources/check-usage.py"
 fi
 grep -q 'tokenMonth=data.get("month")' "$resources/check-usage.py"
+# Dashboard quotas can belong to a different account. Keep CLI tiers separate.
+reader="$resources/check-usage.py"
+sed -i '' 's/^        row.pop("plan", None)/        row["cliPlan"] = row.pop("plan", None)/' "$reader"
+if ! grep -q 'cursorTokens=data.*plan=data.get("plan")' "$reader"; then
+    sed -i '' 's/cursorTokens=data\["cursor"\],/cursorTokens=data["cursor"], plan=data.get("plan") if data.get("plan") in ("Free","Hobby","Pro","Pro+","Super","Ultra","Teams","Business","Enterprise") else None,/' "$reader"
+fi
+grep -q 'cursorTokens=data.*plan=data.get("plan")' "$reader"
+sed -i '' 's/quotas=quotas, source="Brave")/quotas=quotas, source="Brave", plan=data.get("plan") if data.get("plan") in ("Free","Pro","Max","Max 5x","Max 20x","Team","Enterprise") else None)/' "$reader"
+grep -q 'source="Brave", plan=data.get("plan")' "$reader"
 codesign --force --sign - --entitlements Widget.entitlements "$out/$ext"
 codesign --force --sign - "$out"
 codesign --verify --deep --strict "$out"

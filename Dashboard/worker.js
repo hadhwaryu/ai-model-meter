@@ -34,7 +34,7 @@ async function refresh() {
     const [a,b] = await Promise.allSettled([read('cursor'), read('grok-build')]);
     const x = a.value, y = b.value;
     const sample = x && y && !x.missing && !y.missing && x.reset === y.reset && x.used === y.used
-      ? {used:x.used, reset:x.reset, cursor:x.tokens, build:y.tokens, month:x.month ?? null} : {};
+      ? {used:x.used, reset:x.reset, cursor:x.tokens, build:y.tokens, month:x.month ?? null, plan:x.plan ?? null} : {};
     const result = await chrome.runtime.sendNativeMessage(host, sample);
     await chrome.action.setBadgeText({text: result.ok ? '' : '!'});
     const status = result.ok ? 'Updated ' + new Date().toLocaleTimeString() :
@@ -57,7 +57,8 @@ async function refreshClaude() {
   try {
     const report = await read('claude').catch(() => null);
     const result = await chrome.runtime.sendNativeMessage(host, {
-      claude: report && !report.missing ? report : {}
+      claude: report && !report.missing ? {five_hour:report.five_hour, seven_day:report.seven_day} : {},
+      plan: report?.plan ?? null
     });
     claudeStatus = 'Claude: ' + (result.ok ? new Date().toLocaleTimeString() :
       report?.missing || 'check sign-in');

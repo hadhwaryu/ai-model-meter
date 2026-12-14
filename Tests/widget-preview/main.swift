@@ -55,11 +55,11 @@ enum WidgetChecks {
         }
         var labeled = showcase.usage
         labeled.providers?[0].plan = "Pro Lite"
-        labeled.providers?[1].plan = nil
-        labeled.providers?[1].cliPlan = "Pro"
+        labeled.providers?[1].plan = "Pro"
+        labeled.providers?[1].cliPlan = "Max"
         labeled.providers?[2].plan = "Super"
         let labels = UsageEntry(date: now, usage: labeled)
-        precondition(labels.columns(for: .overview).map(\.displayName) == ["Codex (Pro Lite)", "Claude (CLI Pro)", "Cursor (Super)"])
+        precondition(labels.columns(for: .overview).map(\.displayName) == ["Codex (Pro Lite)", "Claude (Pro)", "Cursor (Super)"])
         try draw(labels, .overview, "plans", narrow: true)
         try draw(labels, .single, "plans-single")
         var one = showcase.usage

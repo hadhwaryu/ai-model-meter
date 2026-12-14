@@ -31,6 +31,7 @@ chrome.runtime.onMessage.addListener(({url}, sender, respond) => {
     const labels = buttons.map(el => el.getAttribute('aria-label') || el.innerText || '');
     const range = labels.find(s => /^Date range/i.test(s)) || '';
     const filter = labels.find(s => /^Filter usage(,| Filtered)/i.test(s)) || '';
+    report.plan = cursorPlan(buttons.map(el => el.innerText || ''));
     report.month = cursorMonth(range, filter, new Date());
   }
   respond(report || {missing: !/Weekly included usage/i.test(page) ? 'weekly label' :
@@ -46,4 +47,14 @@ function cursorMonth(range, filter, now) {
   const label = range.replace(/^Date range[: ]*/i,'').replace(/[–—]/g,'-').replace(/\s+/g,' ').trim();
   const end = day === 1 ? '(?: *- *(?:'+month+' )?1)?' : ' *- *(?:'+month+' )?'+day;
   return new RegExp('^'+month+' 1'+end+', '+key.slice(0,4)+'$','i').test(label) ? key : null;
+}
+
+// Only return a known tier from the account control, never its account name.
+function cursorPlan(controls) {
+  for (const text of controls) {
+    const lines = text.trim().split(/\n+/).map(s => s.trim());
+    if (lines.length >= 2 && /^(Free|Hobby|Pro\+?|Super|Ultra|Teams|Business|Enterprise)$/.test(lines.at(-1)))
+      return lines.at(-1);
+  }
+  return null;
 }

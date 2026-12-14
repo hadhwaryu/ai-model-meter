@@ -13,3 +13,5 @@ for (const invalid of ['Nov 1 – 14, 2026','Dec 2 – 14, 2026','Dec 1 – 13, 
 assert.equal(read('Dec 1 – 14, 2026','Grok Build'),null);
 assert.equal(read('Dec 1 – 14, 2026','Cursor, Grok Build'),null);
 console.log('Calendar and product checks passed');
+assert.equal(scene.cursorPlan(['My settings', 'Account\nSuper']), 'Super');
+assert.equal(scene.cursorPlan(['Upgrade to Super','Super','Account\nUnknown']), null);

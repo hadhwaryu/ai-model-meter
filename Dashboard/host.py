@@ -16,6 +16,17 @@ def receive():
     if size > 1024:
         return {}
     payload = json.loads(sys.stdin.buffer.read(size))
+    if isinstance(payload, dict) and set(payload) == {'claude','plan'}:
+        if payload['plan'] not in ('Free','Pro','Max','Max 5x','Max 20x','Team','Enterprise'):
+            payload.pop('plan')
+        return payload
+    if isinstance(payload, dict) and set(payload) == {'cursor','build','reset','used','month','plan'}:
+        if payload['plan'] not in ('Free','Hobby','Pro','Pro+','Super','Ultra','Teams','Business','Enterprise'):
+            payload.pop('plan')
+        else:
+            if payload['month'] != time.strftime('%Y-%m', time.gmtime()):
+                payload.pop('month')
+            return payload
     if isinstance(payload, dict) and set(payload) in ({'cursor','build','reset','used'}, {'claude'}, {'cursor','build','reset','used','month'}):
         if payload.get('month') != time.strftime('%Y-%m', time.gmtime()):
             payload.pop('month', None)
