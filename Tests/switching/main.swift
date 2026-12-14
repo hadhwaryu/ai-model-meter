@@ -1,0 +1,39 @@
+import SwiftUI
+
+@main
+enum SwitchingChecks {
+    @MainActor static func main() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("usage.json")
+        let names = ["Codex", "Claude", "Cursor"]
+        let rows = names.map { ProviderReading(name: $0, quotas: [
+            Quota(usedPercent: 28, windowDurationMins: 10080, resetsAt: nil)
+        ]) }
+        var reloads = 0
+        let store = UsageStore(fixture: UsageSnapshot(lastSuccess: Date(), providers: rows), url: url) {
+            reloads += 1
+        }
+        var images = Set<Data>()
+        for name in names + ["Automatic"] {
+            store.select(name == "Automatic" ? nil : name)
+            let expected = name == "Automatic" ? "Codex" : name
+            precondition(store.focus?.name == expected)
+            let entry = UsageEntry(date: Date(), usage: .load(from: url))
+            for mode in [RingMode.single, .detail] {
+                precondition(entry.columns(for: mode).first?.name == expected)
+            }
+            precondition(entry.columns(for: .overview).map(\.name) == names)
+            precondition(entry.focusName == expected)
+            let image = StatusMark.image(for: store.focus, scale: 2)!
+            images.insert(image.tiffRepresentation!)
+        }
+        precondition(images.count == 3 && reloads == 4)
+        let menu = ImageRenderer(content: UsageDetail(store: store)
+            .background(Color(white: 0.12)).environment(\.colorScheme, .dark))
+        menu.scale = 2
+        let png = NSBitmapImageRep(cgImage: menu.cgImage!).representation(using: .png, properties: [:])!
+        try png.write(to: URL(fileURLWithPath: "build/menu.png"))
+        print("Switching passed")
+    }
+}

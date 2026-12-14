@@ -159,4 +159,57 @@ for badQuota in [true, false] {
     precondition(cached.focus(at: now)?.primary?.remaining == (badQuota ? nil : 56))
     precondition(cached.planName(at: now) == (badQuota ? nil : "Plus"))
 }
+
+precondition(Quota(usedPercent: 70, windowDurationMins: nil, resetsAt: nil).ringLevel == .low)
+precondition(Quota(usedPercent: 69, windowDurationMins: nil, resetsAt: nil).ringLevel == .normal)
+let missing = UsageSnapshot(lastSuccess: now, providers: [cursor], pinnedName: "Claude")
+precondition(missing.focus(at: now)?.name == "Claude")
+precondition(missing.current(at: now.addingTimeInterval(610)).focus(at: now)?.name == "Claude")
 print("Usage model checks passed")
+
+let boundary = ISO8601DateFormatter().date(from: "2026-12-31T23:59:55Z")!
+var monthlyCheck = UsageSnapshot(lastSuccess: boundary)
+monthlyCheck.monthly = MonthlyUsage(month: "2026-12", codex: 2_364_088_181, cursor: 70_488_186)
+precondition(monthlyCheck.monthlyLabel(for: "Codex", at: boundary) != nil)
+precondition(monthlyCheck.monthlyLabel(for: "Claude", at: boundary) == nil)
+precondition(monthlyCheck.monthlyLabel(for: "Codex", at: boundary.addingTimeInterval(5)) == nil)
+precondition(monthlyCheck.monthlyLabel(for: "Cursor", at: boundary) == nil, "Require fresh Cursor source")
+monthlyCheck.providers = [ProviderReading(name: "Cursor", observedAt: boundary.timeIntervalSince1970 - 599, cursorTokens: 70_488_186)]
+precondition(monthlyCheck.monthlyLabel(for: "Cursor", at: boundary) != nil)
+precondition(monthlyCheck.monthlyLabel(for: "Cursor", at: boundary.addingTimeInterval(2)) == nil)
+var tracking = ActivityHistory()
+let tick = boundary.addingTimeInterval(-3)
+tracking.observe([codex, cursor], at: tick)
+tracking.observe([codex, cursor], at: boundary, monthly: MonthlyUsage(month: "2026-12", codex: 250, codexLast: tick.timeIntervalSince1970))
+precondition(tracking.latest["Codex"] == tick)
+precondition(tracking.selected([cursor, codex], pin: nil, at: boundary)?.name == "Codex")
+let cursorNow = ProviderReading(name: "Cursor", quotas: [hourly], cursorTokens: 200, tokenMonth: "2026-12")
+var cursorNext = cursorNow
+cursorNext.cursorTokens = 220
+tracking.observe([cursorNow], at: tick)
+tracking.observe([cursorNext], at: boundary)
+precondition(tracking.latest["Cursor"] == boundary)
+var newMonth = cursorNext
+newMonth.tokenMonth = "2027-01"
+newMonth.cursorTokens = 300
+tracking.observe([newMonth], at: boundary.addingTimeInterval(6))
+precondition(tracking.latest["Cursor"] == boundary)
+
+precondition(claude.displayName == "Claude (Pro)")
+precondition(ProviderReading(name: "Cursor", cursorTokens: 1).displayName == "Cursor")
+precondition(ProviderReading(name: "Claude", source: "Brave", cliPlan: "Pro").displayName == "Claude (CLI Pro)")
+
+var remoteActivity = ActivityHistory()
+let oldLogs = MonthlyUsage(month: "2026-12", codex: 250, codexLast: tick.addingTimeInterval(-86400).timeIntervalSince1970)
+let baseline = ProviderReading(name: "Codex", quotas: [Quota(usedPercent: 20, windowDurationMins: 300, resetsAt: nil)])
+var increased = baseline
+increased.quotas = [Quota(usedPercent: 30, windowDurationMins: 300, resetsAt: nil)]
+remoteActivity.observe([baseline], at: tick, monthly: oldLogs)
+precondition(!remoteActivity.recent("Codex", at: tick))
+remoteActivity.observe([increased], at: boundary, monthly: oldLogs)
+precondition(remoteActivity.latest["Codex"] == boundary, "Old local logs must not mask a fresh quota increase")
+
+var recoveredLogs = ActivityHistory()
+recoveredLogs.observe([baseline], at: tick)
+recoveredLogs.observe([increased], at: boundary, monthly: oldLogs)
+precondition(recoveredLogs.latest["Codex"] == boundary, "Recovered older logs must not mask a fresh increase")

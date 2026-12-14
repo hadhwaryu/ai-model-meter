@@ -7,7 +7,7 @@ mac="$app/Contents/MacOS"
 resources="$app/Contents/Resources"
 mkdir -p "$mac" "$resources" "$build_dir/modules"
 cp App-Info.plist "$app/Contents/Info.plist"
-cp check-usage.py "$resources/"
+cp check-usage.py monthly.py "$resources/"
 arch="$(uname -m)"
 swiftc -target "$arch-apple-macos14.0" -module-cache-path "$build_dir/modules" \
     UsageSnapshot.swift QuotaRing.swift CodexUsage.swift -o "$mac/CodexUsage"
