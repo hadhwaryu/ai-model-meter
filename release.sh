@@ -12,7 +12,7 @@ fi
 
 mkdir -p build
 stage=$(mktemp -d "$PWD/build/release.XXXXXXXX")
-app="$stage/Codex Usage.app"
+app="$stage/AI Usage.app"
 widget="$app/Contents/PlugIns/CodexUsageWidget.appex"
 bash build.sh "$stage"
 sign=(codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime --timestamp)
