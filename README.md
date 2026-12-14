@@ -10,13 +10,15 @@ Check how much AI usage you have left without leaving your Mac’s menu bar. Pin
 
 ## Install
 
-You need **macOS 14 or later**, a supported provider and Apple’s Command Line Tools, even for a downloaded copy. The app runs its usage helper with `/usr/bin/python3`. If needed, run `xcode-select --install` in Terminal and finish the installer.
+You need **macOS 14 or later** and a supported provider. The app includes its own runtime. You can use a downloaded build without installing Python, Homebrew, Xcode or Apple’s Command Line Tools.
 
 Check [GitHub Releases](https://github.com/hadhwaryu/ai-model-meter/releases) for a signed build. If there’s no matching app ZIP, [build from source](#install-from-source). GitHub’s automatic source archives contain code only.
 
-1. Check **About This Mac**. Choose `AI-Model-Meter-arm64.zip` for Apple silicon or `AI-Model-Meter-x86_64.zip` for Intel when available. Compare `shasum -a 256 ~/Downloads/AI-Model-Meter-*.zip` with the digest for that file in the release notes.
-2. Double-click the ZIP and move **AI Model Meter.app** into the Applications folder inside your home folder (`~/Applications`). Create that folder if needed.
-3. Sign in to a [supported provider](docs/providers.md), then open the app. Click the ring near the clock and choose **Refresh**. If macOS blocks the app, check the download and report the warning. Keep Gatekeeper enabled.
+1. Check **About This Mac**. Download `AI-Model-Meter-arm64.zip` for Apple silicon or `AI-Model-Meter-x86_64.zip` for Intel when available.
+2. Double-click the ZIP and drag **AI Model Meter.app** into **Applications**.
+3. Open the app and click the ring near the clock. If you’re already signed in to a [supported provider](docs/providers.md), your readings should appear automatically. Otherwise, sign in to the provider and choose **Refresh**.
+
+To verify a download, compare `shasum -a 256 ~/Downloads/AI-Model-Meter-*.zip` with the matching release digest. If macOS blocks the app, report the warning and keep Gatekeeper enabled.
 
 ## Choose what to track
 
@@ -30,7 +32,7 @@ See [provider setup and limitations](docs/providers.md) for Claude Code status l
 
 The local build uses the macOS 14 SDK or newer and an ad hoc signature. Maintainers can follow the [Developer ID release guide](docs/release.md).
 
-1. Install the tools listed [above](#install).
+1. For source builds only, run `xcode-select --install` if Apple’s Command Line Tools are missing. The first build downloads a pinned [standalone CPython runtime](https://github.com/astral-sh/python-build-standalone) and verifies its SHA-256 before extraction. Later builds reuse the verified archive in `build/`.
 2. Sign in to your provider. For Codex, sign in to Codex. The app checks the CLI bundled with ChatGPT in /Applications first, then the Homebrew locations listed below.
 3. Build and launch from Terminal.
 
@@ -45,7 +47,13 @@ Look near the clock for the ring. Click it and choose **Refresh** to check the f
 
 ### Optional Brave dashboard support
 
-This optional setup also requires a source checkout. For dashboard plans and limits, quit the app and place the built **AI Model Meter.app** in `~/Applications`. Run `/usr/bin/python3 -I -S Dashboard/install.py` from this checkout. In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpacked**, and select the printed folder. Sign in to the Claude and Grok accounts you want to track. Launch the installed app. For an existing setup, quit the previous app, update any login item and Claude status line paths to use the new name, run the same installer with `--update`, then reload the extension in Brave.
+For dashboard plans and limits, quit the installed app. Run the following in Terminal. If you installed in your own Applications folder, replace `/Applications` with `$HOME/Applications`.
+
+```sh
+"/Applications/AI Model Meter.app/Contents/MacOS/MeterHelper" install
+```
+
+In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpacked**, and select the printed folder. Sign in to the Claude and Grok accounts you want to track. Launch the installed app. For an existing setup, quit the previous app, update any login item and Claude status line paths to use the new name, run the same command with `--update` after `install` to replace the old system Python launcher, then reload the extension in Brave.
 
 The extension opens temporary background dashboard tabs every five minutes. It sends plan labels, usage percentages, reset times and product totals to the local native host. It uses your signed-in browser sessions. Dashboard accounts may differ from CLI accounts. Click the extension to retry after a failed Grok report. Remove the extension to stop polling. To remove the bridge, remove only its `local.ai_usage.grok.json` registration under Brave’s NativeMessagingHosts folder, `~/.local/bin/ai-usage-grok`, and the Bridge and Grok Extension folders under `~/Library/Application Support/AI Usage`.
 
@@ -102,7 +110,7 @@ To uninstall, quit the app and remove the widget. Disconnect any Claude status l
 
 ## Development
 
-Run these offline checks from the repository root. The build verifies the app and embedded widget signatures.
+Run these checks from the repository root. After the first runtime download they work offline. The build verifies signatures and tests a relocated copy using synthetic data.
 
 ```sh
 mkdir -p build
@@ -118,4 +126,4 @@ bash build.sh
 
 The [model tests](Tests/main.swift) cover thresholds, stale readings, token coverage and cache compatibility. The [helper tests](Tests/test_plan.py) use synthetic quota responses. Keep account data, logs and real usage snapshots out of issue reports.
 
-AI Model Meter is an independent project. Monthly totals use local logs, preferring Homebrew Python when present. Compressed logs require Python with zstd support.
+AI Model Meter is an independent project. The bundled runtime supports Zstandard-compressed monthly logs. Runtime licenses are in the app’s Contents/Resources folder.

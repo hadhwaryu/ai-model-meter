@@ -9,6 +9,11 @@ mkdir -p "$mac" "$resources" "$build_dir/modules"
 cp App-Info.plist "$app/Contents/Info.plist"
 cp monthly.py "$resources/"
 /usr/bin/python3 -I -S Dashboard/package.py "$resources"
+cp Dashboard/install.py "$resources/"
+bash Runtime/build.sh "$app/Contents"
+for binary in "$app/Contents/Frameworks/"* "$mac/MeterHelper"; do
+    codesign --force --sign - "$binary"
+done
 arch="$(uname -m)"
 swiftc -target "$arch-apple-macos14.0" -module-cache-path "$build_dir/modules" \
     UsageSnapshot.swift QuotaRing.swift AIModelMeter.swift -o "$mac/AIModelMeter"
@@ -22,4 +27,5 @@ swiftc -target "$arch-apple-macos14.0" -module-cache-path "$build_dir/modules" \
 codesign --force --sign - --entitlements Widget.entitlements "$widget"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
+/usr/bin/python3 -I -S Tests/runtime.py "$app"
 printf '%s\n' "$app"

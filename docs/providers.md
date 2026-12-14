@@ -12,16 +12,16 @@ For Claude Code and Cursor, the helper looks for `claude` and `cursor-agent` in 
 
 ## Optional Claude Code limits
 
-For **one default Claude Code profile** only. The app never changes Claude settings. To forward [Claude Code status line data](https://code.claude.com/docs/en/statusline), pass a copy of the status line JSON on standard input to the following command. Both examples assume you installed the app in `~/Applications`. Adjust the path if you installed it elsewhere.
+For **one default Claude Code profile** only. The app never changes Claude settings. To forward [Claude Code status line data](https://code.claude.com/docs/en/statusline), pass a copy of the status line JSON on standard input to the following command. Both examples assume an installation in `/Applications`. Adjust the path if you installed elsewhere. Replace any previous system Python forwarding command when upgrading.
 
 ```sh
-/usr/bin/python3 -I -S "$HOME/Applications/AI Model Meter.app/Contents/Resources/check-usage.py" --claude-statusline
+"/Applications/AI Model Meter.app/Contents/MacOS/MeterHelper" check-usage --claude-statusline
 ```
 
 If you already have a status line script, you can insert this command before it reads stdin, using macOS Bash or Zsh. It forwards the input to your existing script, which still controls the displayed text.
 
 ```sh
-exec 0< <(tee >(/usr/bin/python3 -I -S "$HOME/Applications/AI Model Meter.app/Contents/Resources/check-usage.py" --claude-statusline))
+exec 0< <(tee >("/Applications/AI Model Meter.app/Contents/MacOS/MeterHelper" check-usage --claude-statusline))
 ```
 
 Validated rate limits, a receipt timestamp and a SHA-256 fingerprint of the signed-in email and organization ID are written to the private file `~/Library/Application Support/Codex Usage Monitor/claude-limits.json`. The helper ignores custom Claude configuration directories. It does not read conversation files. Status line data does not identify an account. The helper checks the default CLI login on receipt and again on refresh. Missing or mismatched identities suppress cached limits. The fingerprint is a local account identifier, not encryption. Close old sessions before switching accounts because a running session can still send fresh samples for its original login. Remove the forwarding command to disconnect.

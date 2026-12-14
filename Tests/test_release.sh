@@ -11,6 +11,8 @@ unset APPLE_SIGNING_IDENTITY APPLE_NOTARY_PROFILE
 cat > build.sh <<'BUILD'
 mkdir -p "$1/AI Model Meter.app/Contents/PlugIns/AIModelMeterWidget.appex"
 app="$1/AI Model Meter.app/Contents"
+mkdir -p "$app/Frameworks" "$app/MacOS"
+touch "$app/Frameworks/libpython.dylib" "$app/MacOS/MeterHelper"
 cp App-Info.plist "$app/Info.plist"
 mkdir -p "$app/PlugIns/AIModelMeterWidget.appex/Contents"
 cp Widget-Info.plist "$app/PlugIns/AIModelMeterWidget.appex/Contents/Info.plist"
@@ -51,7 +53,9 @@ GATEKEEPER=1 reject --notarize
 : > "$TRACE"
 bash release.sh --notarize
 sed -n '1p' "$TRACE" | grep -q 'codesign .*--options runtime .*--timestamp .*--entitlements Widget.entitlements .*appex$'
-sed -n '2p' "$TRACE" | grep -q 'codesign .*--options runtime .*--timestamp .*app$'
+sed -n '2p' "$TRACE" | grep -q 'codesign .*--options runtime .*--timestamp .*libpython.dylib$'
+sed -n '3p' "$TRACE" | grep -q 'codesign .*--options runtime .*--timestamp .*MeterHelper$'
+sed -n '4p' "$TRACE" | grep -q 'codesign .*--options runtime .*--timestamp .*app$'
 grep -q 'notarytool submit .*--keychain-profile example .*--wait' "$TRACE"
 grep -q 'stapler validate' "$TRACE"
 grep -q 'spctl --assess' "$TRACE"

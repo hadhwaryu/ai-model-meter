@@ -30,6 +30,9 @@ fi
 
 sign=(codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime --timestamp)
 "${sign[@]}" --entitlements Widget.entitlements "$widget"
+for binary in "$app/Contents/Frameworks/"* "$app/Contents/MacOS/MeterHelper"; do
+    "${sign[@]}" "$binary"
+done
 "${sign[@]}" "$app"
 codesign --verify --deep --strict "$app"
 

@@ -1,4 +1,3 @@
-#!/usr/bin/python3 -I
 """Brave native messaging host. Accept a single bounded report per invocation."""
 import json
 import os

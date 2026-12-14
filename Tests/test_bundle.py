@@ -17,7 +17,12 @@ class DashboardInstall(unittest.TestCase):
             subprocess.run(["/usr/bin/python3", "-I", "-S", ROOT/"Dashboard/package.py", resources], check=True)
             for filename in ("host.py", "check-usage.py"):
                 self.assertTrue((resources/filename).is_file())
-            install = ["/usr/bin/python3", "-I", "-S", ROOT/"Dashboard/install.py"]
+            import shutil
+            shutil.copy2(ROOT/"Dashboard/install.py", resources)
+            helper = resources.parent/"MacOS/MeterHelper"
+            helper.parent.mkdir()
+            helper.touch(mode=0o755)
+            install = ["/usr/bin/python3", "-I", "-S", resources/"install.py"]
             env = {"HOME": tmp}
             subprocess.run(install, env=env, check=True, capture_output=True)
             support = home/"Library/Application Support"
@@ -38,3 +43,7 @@ class DashboardInstall(unittest.TestCase):
             (ext/"reader.js").write_text("old")
             subprocess.run(install+["--update"], env=env, check=True, capture_output=True)
             self.assertEqual((ext/"reader.js").read_bytes(), (resources/"extension/reader.js").read_bytes())
+            launcher = Path(host["path"])
+            launcher.write_text("custom launcher")
+            self.assertNotEqual(subprocess.run(install+["--update"], env=env, capture_output=True).returncode, 0)
+            self.assertEqual(launcher.read_text(), "custom launcher")
