@@ -1,5 +1,5 @@
 {
-  "name": "AI Usage for Claude and Grok",
+  "name": "AI Model Meter for Claude and Grok",
   "version": "1.2.0",
   "manifest_version": 3,
   "permissions": [
@@ -10,7 +10,7 @@
     "service_worker": "worker.js"
   },
   "action": {
-    "default_title": "Refresh AI Usage"
+    "default_title": "Refresh AI Model Meter"
   },
   "content_scripts": [
     {

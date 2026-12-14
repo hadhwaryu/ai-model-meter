@@ -1,4 +1,4 @@
-# AI Usage for macOS
+# AI Model Meter for macOS
 
 The menu bar shows the selected provider’s symbol and remaining allowance. Click to switch providers, refresh, change the activity label or check the running version and build.
 
@@ -21,23 +21,23 @@ This is a local build for **macOS 14 or later**. You need Apple’s Command Line
 3. Build and launch from Terminal.
 
 ```sh
-git clone https://github.com/hadhwaryu/codex-usage-mac.git
-cd codex-usage-mac
+git clone https://github.com/hadhwaryu/codex-usage-mac.git ai-model-meter
+cd ai-model-meter
 bash build.sh
-open "build/AI Usage.app"
+open "build/AI Model Meter.app"
 ```
 
 Look near the clock for the ring. Click it and choose **Refresh** to check the first reading.
 
 ### Optional Brave dashboard support
 
-For dashboard plans and limits, quit the app and place the built **AI Usage.app** in `~/Applications`. Run `/usr/bin/python3 -I -S Dashboard/install.py` from this checkout. In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpacked**, and select the printed folder. Sign in to the Claude and Grok accounts you want to track. Launch the installed app. For an existing setup, replace the app, run the same installer with `--update`, then reload the extension in Brave.
+For dashboard plans and limits, quit the app and place the built **AI Model Meter.app** in `~/Applications`. Run `/usr/bin/python3 -I -S Dashboard/install.py` from this checkout. In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpacked**, and select the printed folder. Sign in to the Claude and Grok accounts you want to track. Launch the installed app. For an existing setup, quit the previous app, update any login item and Claude status line paths to use the new name, run the same installer with `--update`, then reload the extension in Brave.
 
 The extension opens temporary background dashboard tabs every five minutes. It sends plan labels, usage percentages, reset times and product totals to the local native host. It uses your signed-in browser sessions. Dashboard accounts may differ from CLI accounts. Click the extension to retry after a failed Grok report. Remove the extension to stop polling. To remove the bridge, remove only its `local.ai_usage.grok.json` registration under Brave’s NativeMessagingHosts folder, `~/.local/bin/ai-usage-grok`, and the Bridge and Grok Extension folders under `~/Library/Application Support/AI Usage`.
 
 ### Add the desktop widget
 
-Right-click the desktop, choose **Edit Widgets**, search for **AI Usage**, then choose either size of **Overview**. Keep the menu bar app running. macOS decides when to redraw widgets.
+Right-click the desktop, choose **Edit Widgets**, search for **AI Model Meter**, then choose either size of **Overview**. Keep the menu bar app running. macOS decides when to redraw widgets.
 
 ## Read the widget
 
@@ -99,4 +99,4 @@ bash build.sh
 
 The [model tests](Tests/main.swift) cover thresholds, stale readings, token coverage and cache compatibility. The [helper tests](Tests/test_plan.py) use synthetic quota responses. Keep account data, logs and real usage snapshots out of issue reports.
 
-AI Usage is an independent project. Monthly totals use local logs, preferring Homebrew Python when present. Compressed logs require Python with zstd support.
+AI Model Meter is an independent project. Monthly totals use local logs, preferring Homebrew Python when present. Compressed logs require Python with zstd support.
