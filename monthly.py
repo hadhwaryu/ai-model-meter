@@ -1,4 +1,4 @@
-"""Emit this Mac's observed UTC-month model usage. No conversation data leaves this process."""
+"""Emit this Mac's observed daily, rolling week and UTC-month usage. No conversation data leaves this process."""
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -117,16 +117,25 @@ def claude_events(home, start, end):
 def collect(home, now, enabled=("Codex", "Claude")):
     now = now.astimezone(timezone.utc)
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    # A naive midnight uses the system offset at midnight, including on DST days.
+    day = datetime.combine(now.astimezone().date(), datetime.min.time()).timestamp()
+    week = now.timestamp() - 7 * 86400
     report = {"month": now.strftime("%Y-%m")}
     for name, read in [("codex", codex_events), ("claude", claude_events)]:
         if name.capitalize() not in enabled:
             continue
         try:
-            amount = latest = 0
-            for stamp, count in read(home, start, now.timestamp()):
+            amount = latest = today = trailing = 0
+            for stamp, count in read(home, min(start, week), now.timestamp()):
+                if stamp >= week:
+                    trailing += count
+                if stamp >= day:
+                    today += count
                 if stamp >= start and count:
                     amount += count
                     latest = max(latest, stamp)
+            if (amount or trailing) and trailing <= MAX:
+                report[name + "Windows"] = {"dayStart": day, "today": today, "week": trailing}
             if 0 < amount <= MAX:
                 report[name] = amount
                 report[name + "Last"] = latest

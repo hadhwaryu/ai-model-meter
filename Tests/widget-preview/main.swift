@@ -41,6 +41,9 @@ enum WidgetChecks {
         var missing = demo
         missing.providers = [codex, ProviderReading(name: "Claude", plan: "Pro"), ProviderReading(name: "Cursor")]
         missing.monthly = MonthlyUsage(month: UsageSnapshot.monthKey(now), codex: 3440000000, claude: 22560000)
+        missing.monthly?.codexWindows = TokenWindows(dayStart: Calendar.current.startOfDay(for: now).timeIntervalSince1970,
+                                                     today: 1_234_567_890, week: 3_440_000_000)
+        try draw(UsageEntry(date: now, usage: missing), .overview, "billions", narrow: true)
         missing.lastActivity?["Claude"] = now.addingTimeInterval(-14280)
         try draw(UsageEntry(date: now, usage: missing), .overview, "recovery", dark: true, large: true)
         try draw(sample, .single, "single-dark", dark: true)
@@ -48,6 +51,7 @@ enum WidgetChecks {
         let monthEnd = ISO8601DateFormatter().date(from: "2027-01-01T00:00:00Z")!
         let before = UsageEntry(date: monthEnd.addingTimeInterval(-30), usage: usage)
         precondition(before.transitionDates.contains(monthEnd))
+        precondition(before.transitionDates.contains(Calendar.current.dateInterval(of: .day, for: before.date)!.end))
         precondition(RingMode.overview.families == [.systemMedium, .systemLarge])
         precondition(RingMode.detail.families == [.systemMedium])
         let showcase = UsageEntry.sample(at: now)
