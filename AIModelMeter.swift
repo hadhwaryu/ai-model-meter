@@ -207,6 +207,8 @@ final class UsageStore: ObservableObject {
     }
 
     private func publish() {
+        // Leave widget storage untouched until the provider picker has been confirmed.
+        guard !needsSetup else { return }
         usage.pinnedName = pin
         usage.selectedName = activity.selected(readings, pin: nil, at: now)?.name
         guard let url else { syncFailed = true; return }
