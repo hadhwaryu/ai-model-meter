@@ -93,7 +93,7 @@ extension UsageEntry {
 
     func columns(for mode: RingMode) -> [RingColumn] {
         let providers = usage.readings(at: date)
-        if mode == .overview, providers.count > 1 {
+        if mode == .overview, usage.enabledProviders != nil || providers.count > 1 {
             return providers.prefix(3).map { RingColumn(name: $0.name, displayName: $0.displayName, quota: $0.primary) }
         }
         guard let focus = mode == .overview ? providers.first : usage.focus(at: date) else { return [] }
@@ -127,7 +127,9 @@ struct ProviderRings: View {
         let columns = entry.columns(for: mode)
         VStack(spacing: 4) {
             if let first = columns.first {
-                if mode == .overview && (expanded || columns.last?.name != first.name || entry.focusName != first.name) {
+                if mode == .overview, columns.count == 1, entry.usage.enabledProviders != nil {
+                    solo(first)
+                } else if mode == .overview && (expanded || columns.last?.name != first.name || entry.focusName != first.name) {
                     overview
                 } else {
                     header(first)
@@ -154,6 +156,9 @@ struct ProviderRings: View {
                         footer(first.name)
                     }
                 }
+            } else if entry.usage.enabledProviders != nil {
+                Text("Choose providers").font(.headline)
+                Text("Open AI Model Meter to get started.").foregroundStyle(.secondary)
             } else {
                 Text("Usage unavailable").font(.headline)
                 Text("Open AI Model Meter to refresh.").foregroundStyle(.secondary)
@@ -162,6 +167,23 @@ struct ProviderRings: View {
         .font(.caption2).lineLimit(1).minimumScaleFactor(0.72)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .privacySensitive()
+    }
+
+    private func solo(_ column: RingColumn) -> some View {
+        VStack(spacing: expanded ? 10 : 4) {
+            header(column)
+            Divider()
+            let layout = expanded ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 16))
+            layout {
+                badge(column, size: expanded ? 142 : 68)
+                VStack(alignment: expanded ? .center : .leading, spacing: 4) {
+                    Text(column.quota.map { $0.title + " remaining" } ?? "Unavailable")
+                        .font(.headline)
+                    reset(column.quota)
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            footer(column.name)
+        }
     }
 
     private func dot(_ column: RingColumn) -> some View {

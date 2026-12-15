@@ -1,6 +1,8 @@
 # Provider data
 
-The menu bar app checks supported installations during refresh. A desktop app can be detected even if its CLI is absent. The helper only executes trusted binaries in supported locations. A CLI may contact its own service. The helper discards raw CLI responses and never sends your data to a separate monitoring service.
+First launch and **Settings → Providers** check known paths for installed tools and existing integrations. Confirm the tools to monitor, including any that detection missed. This version asks existing users once as well. The app stores the selection in `~/Library/Application Support/Codex Usage Monitor/enabled-providers.json`. Selecting nothing pauses collection. Disabled tools disappear from the menu and widget, and disabling a pin restores Automatic. A check already underway can finish, but its result is discarded.
+
+Refresh checks only enabled tools. Missing limits remain visible as unavailable. Use **Refresh** to retry or the setup link for connection instructions. Existing Brave users should [update and reload the extension](../README.md#optional-brave-dashboard-support) to stop it from opening tabs for disabled tools. Previously saved provider caches and sign-ins are retained. A desktop app can be detected even if its CLI is absent. The helper only executes trusted binaries in supported locations. A CLI may contact its own service. The helper discards raw CLI responses and never sends your data to a separate monitoring service.
 
 | Source | How the app gets the plan | How it gets limits |
 | --- | --- | --- |

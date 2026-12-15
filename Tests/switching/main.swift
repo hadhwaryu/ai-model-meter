@@ -26,7 +26,7 @@ enum SwitchingChecks {
         preview.scale = 2
         let setup = NSBitmapImageRep(cgImage: preview.cgImage!).representation(using: .png, properties: [:])!
         try setup.write(to: URL(fileURLWithPath: "build/menu-setup.png"))
-        var images = Set<Data>()
+        var images = [String: [CGFloat]]()
         for name in names + ["Automatic"] {
             store.select(name == "Automatic" ? nil : name)
             let expected = name == "Automatic" ? "Codex" : name
@@ -38,7 +38,19 @@ enum SwitchingChecks {
             precondition(entry.columns(for: .overview).map(\.name) == names)
             precondition(entry.focusName == expected)
             let image = StatusMark.image(for: store.focus, scale: 2)!
-            images.insert(image.tiffRepresentation!)
+            // macOS uses the template alpha mask. Allow small antialiasing differences.
+            let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!
+            var mask = [CGFloat]()
+            for y in 0..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
+                    mask.append(bitmap.colorAt(x: x, y: y)!.alphaComponent)
+                }
+            }
+            for (key, other) in images {
+                let difference = zip(mask, other).reduce(CGFloat.zero) { $0 + abs($1.0 - $1.1) }
+                precondition(mask.count == other.count && (key == expected ? difference < 10 : difference > 10))
+            }
+            images[expected] = mask
         }
         precondition(images.count == 3 && reloads == 4)
         let menu = ImageRenderer(content: UsageDetail(store: store)
@@ -46,6 +58,34 @@ enum SwitchingChecks {
         menu.scale = 2
         let png = NSBitmapImageRep(cgImage: menu.cgImage!).representation(using: .png, properties: [:])!
         try png.write(to: URL(fileURLWithPath: "build/menu.png"))
+        let preferences = ProviderChoices(snapshotURL: url)
+        precondition(preferences.load() == nil)
+        let found = ProviderChoices.detect(home: "/fixture") { path in
+            ["/Applications/Cursor.app", "/fixture/.local/bin/claude"].contains(path)
+        }
+        precondition(found == ["Claude", "Cursor"])
+        let picker = ImageRenderer(content: ProviderChooser(store: empty, detected: found, finish: {})
+            .background(Color.white).environment(\.colorScheme, .light))
+        picker.scale = 2
+        let choices = NSBitmapImageRep(cgImage: picker.cgImage!).representation(using: .png, properties: [:])!
+        try choices.write(to: URL(fileURLWithPath: "build/providers.png"))
+        let selected = UsageStore(fixture: UsageSnapshot(lastSuccess: Date(), providers: rows), url: url, reload: {})
+        selected.select("Codex")
+        try selected.applyProviders(["Cursor"])
+        precondition(preferences.load() == ["Cursor"] && selected.pin == nil)
+        precondition(selected.focus?.name == "Cursor")
+        selected.select("Claude")
+        precondition(selected.pin == nil)
+        let saved = UsageSnapshot.load(from: url)
+        precondition(saved.providers?.contains(where: { $0.name != "Cursor" }) != true)
+        precondition(saved.readings(at: Date()).map(\.name) == ["Cursor"])
+        try selected.applyProviders(["Cursor", "Claude"])
+        precondition(preferences.load() == ["Claude", "Cursor"])
+        try selected.applyProviders([])
+        precondition(selected.readings.isEmpty && selected.focus == nil && preferences.load() == [])
+        let prefURL = dir.appendingPathComponent("enabled-providers.json")
+        try Data("[\"Unknown\"]".utf8).write(to: prefURL)
+        precondition(preferences.load() == nil)
         print("Switching passed")
     }
 }

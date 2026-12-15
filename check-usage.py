@@ -277,16 +277,18 @@ def merge_dashboard(rows, name, report):
     row.update(report)
 
 
-def read_dashboard(path, parse):
+def read_dashboard(path, parse, *, strict_modes=False):
     try:
         directory = path.parent.lstat()
         if (not stat.S_ISDIR(directory.st_mode) or directory.st_uid != os.getuid()
-                or directory.st_mode & 0o077):
+                or directory.st_mode & 0o077
+                or (strict_modes and stat.S_IMODE(directory.st_mode) != 0o700)):
             return {"dashboardUnavailable": True}
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:
             info = os.fstat(f.fileno())
             if (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
-                    and not info.st_mode & 0o077 and info.st_size <= 1024):
+                    and not info.st_mode & 0o077 and info.st_size <= 1024
+                    and (not strict_modes or stat.S_IMODE(info.st_mode) == 0o600)):
                 return parse(json.load(f), time.time()) or {"dashboardUnavailable": True}
     except FileNotFoundError:
         return None
@@ -409,12 +411,25 @@ def status(executable, arguments):
     return reply
 
 
-def discover(codex):
+def enabled_providers(home=HOME, *, required=False):
+    path = home / "Library/Application Support/Codex Usage Monitor/enabled-providers.json"
+    known = ["Codex", "Claude", "Cursor"]
+    selection = read_dashboard(path, lambda value, now: value, strict_modes=True)
+    if selection is None and not required:
+        return known  # Legacy installs without preferences.
+    if isinstance(selection, list) and selection == [name for name in known if name in selection]:
+        return selection
+    return []
+
+
+def discover(codex, enabled=("Claude", "Cursor")):
     providers = [{"name": "Codex", "quotas": []}] if codex else []
     for name, binary, arguments in (
         ("Claude", "claude", ["auth", "status", "--json"]),
         ("Cursor", "cursor-agent", ["about", "--format", "json"]),
     ):
+        if name not in enabled:
+            continue
         executable = find_agent(binary)
         if not executable and not any((root / (name + ".app")).is_dir()
                                       for root in (Path("/Applications"), HOME / "Applications")):
@@ -439,7 +454,10 @@ def discover(codex):
 
 
 if __name__ == "__main__":
+    enabled = enabled_providers(required="--selected" in sys.argv[1:] or "--claude-statusline" in sys.argv[1:])
     if sys.argv[1:] == ["--claude-statusline"]:
+        if "Claude" not in enabled:
+            sys.exit(0)
         if os.environ.get("CLAUDE_CONFIG_DIR", str(HOME / ".claude")) != str(HOME / ".claude"):
             sys.exit(0)
         try:
@@ -452,12 +470,14 @@ if __name__ == "__main__":
         except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
             pass
         sys.exit(0)
-    executable = find_codex()
+    executable = find_codex() if "Codex" in enabled else None
     try:
         result = read_usage(executable) if executable else {}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         result = {}
-    result["providers"] = discover(bool(executable))
-    merge_dashboard(result["providers"], "Claude", read_dashboard(CLAUDE_DASHBOARD, claude_dashboard))
-    merge_dashboard(result["providers"], "Cursor", read_dashboard(GROK, grok_reading))
+    result["providers"] = discover(bool(executable), enabled)
+    if "Claude" in enabled:
+        merge_dashboard(result["providers"], "Claude", read_dashboard(CLAUDE_DASHBOARD, claude_dashboard))
+    if "Cursor" in enabled:
+        merge_dashboard(result["providers"], "Cursor", read_dashboard(GROK, grok_reading))
     json.dump(result, sys.stdout)

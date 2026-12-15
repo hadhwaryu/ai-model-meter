@@ -47,6 +47,10 @@ Right-click the desktop, choose **Edit Widgets**, search for **AI Model Meter**,
 
 ## Connect providers
 
+On first launch, confirm which tools to check. AI Model Meter suggests tools found in known app, CLI and integration locations on your Mac. Detection does not sign you in. Choose **Continue** to start checking usage.
+
+Open **Settings → Providers** to change the list or check for new tools. Turn every provider off to pause. One selection gets a single large ring. Two or three share the widget. **Automatic** and pinning appear with multiple selections. If a reading expires, the provider stays visible while the app retries.
+
 Start with one signed-in provider. You can use the menu bar without installing the Brave extension. A plan name alone tells you nothing about the remaining allowance.
 
 | Provider | Where the ring comes from | What the monthly total covers |
@@ -70,7 +74,7 @@ For dashboard plans and limits, quit the installed app. Run the following in Ter
 
 In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpacked**, and select the printed folder. Sign in to the Claude and Grok accounts you want to track. Launch the installed app. For an existing setup, quit the previous app, update any login item and Claude status line paths to use the new name, run the same command with `--update` after `install` to replace the old system Python launcher, then reload the extension in Brave.
 
-The extension opens temporary background dashboard tabs every five minutes. It sends plan labels, usage percentages, reset times and product totals to the local native host. It uses your signed-in browser sessions. Dashboard accounts may differ from CLI accounts. Click the extension to retry after a failed Grok report. Remove the extension to stop polling. To remove the bridge, remove only its `local.ai_usage.grok.json` registration under Brave’s NativeMessagingHosts folder, `~/.local/bin/ai-usage-grok`, and the Bridge and Grok Extension folders under `~/Library/Application Support/AI Usage`.
+The extension opens temporary background dashboard tabs every five minutes. It sends plan labels, usage percentages, reset times and product totals to the local native host. It uses your signed-in browser sessions. Dashboard accounts may differ from CLI accounts. The updated extension checks your selection before opening dashboard tabs and retries failed reports every five minutes. Existing users must run the installer with `--update` and reload the extension in Brave. Older copies can still open tabs for disabled providers. Remove the extension to stop polling. To remove the bridge, remove only its `local.ai_usage.grok.json` registration under Brave’s NativeMessagingHosts folder, `~/.local/bin/ai-usage-grok`, and the Bridge and Grok Extension folders under `~/Library/Application Support/AI Usage`.
 
 </details>
 
