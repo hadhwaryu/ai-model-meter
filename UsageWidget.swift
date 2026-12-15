@@ -38,7 +38,8 @@ struct UsageTimeline: TimelineProvider {
         let usage = UsageSnapshot.load()
         let nextRefresh = now.addingTimeInterval(900)
         let transitions = UsageEntry(date: now, usage: usage).transitionDates
-        let dates = transitions.filter { $0 > now && $0 < nextRefresh }
+        let minutes = stride(from: 60.0, to: nextRefresh.timeIntervalSince(now), by: 60).map(now.addingTimeInterval)
+        let dates = transitions.union(minutes).filter { $0 > now && $0 < nextRefresh }
         let entries = ([now] + dates.sorted()).map { UsageEntry(date: $0, usage: usage.current(at: $0)) }
         completion(Timeline(entries: entries, policy: .after(nextRefresh)))
     }
@@ -113,7 +114,8 @@ struct OverviewMetrics {
 
     var inset: CGFloat { recent ? 0 : 7 }
     var ring: CGFloat { expanded ? (recent ? 64 : 49) : (recent ? 51 : 36) }
-    var tokenSize: CGFloat { expanded ? (recent ? 23 : 18) : (recent ? 17 : 14) }
+    var tokenSize: CGFloat { expanded ? (recent ? 19 : 16) : (recent ? 17 : 14) }
+    var tokenWeight: Font.Weight { expanded ? .semibold : .bold }
 }
 
 struct ProviderRings: View {
@@ -176,7 +178,7 @@ struct ProviderRings: View {
             else {
                 dot(column)
                 if mode != .single, let last = entry.usage.recentUse(column.name, at: entry.date) {
-                    Text("Used \(last, style: .relative) ago").foregroundStyle(.secondary)
+                    Text("Used \(widgetAge(last, at: entry.date))").foregroundStyle(.secondary)
                 }
             }
         }
@@ -214,7 +216,7 @@ struct ProviderRings: View {
                     Text("\(entry.recentCount) recently active").fontWeight(.medium)
                     Spacer()
                     if let updated = entry.usage.lastSuccess {
-                        Text("Updated \(updated, style: .relative) ago").foregroundStyle(.secondary)
+                        Text("Updated \(widgetAge(updated, at: entry.date))").foregroundStyle(.secondary)
                     }
                 }.font(.caption)
             }
@@ -231,13 +233,13 @@ struct ProviderRings: View {
         let status = HStack(spacing: 4) {
             dot(column)
             if expanded, let last = entry.usage.lastActivity?[name], last <= entry.date {
-                Text("Used \(last, style: .relative) ago")
+                Text("Used \(widgetAge(last, at: entry.date))")
             } else {
                 Text(recent ? "Recent" : column.quota == nil ? "No quota" : "Idle")
             }
         }.foregroundStyle(.secondary)
         let tokens = Text(entry.usage.monthlyLabel(for: name, at: entry.date) ?? "—")
-            .font(.system(size: metrics.tokenSize, weight: .bold, design: .rounded))
+            .font(.system(size: metrics.tokenSize, weight: metrics.tokenWeight, design: .rounded))
         let source = Text(entry.usage.monthlySource(for: name, at: entry.date)).foregroundStyle(.secondary)
         if expanded {
             HStack(spacing: 10) {
@@ -295,10 +297,8 @@ struct ProviderRings: View {
     }
 
     private func reset(_ quota: Quota?) -> some View {
-        let text = quota?.reset.map {
-            "Resets " + $0.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-        } ?? quota?.resetText ?? "No quota data"
-        return Text(text).foregroundStyle(.secondary).accessibilityLabel(quota?.resetText ?? text)
+        let text = quota?.reset.map(widgetReset) ?? quota?.resetText ?? "No quota data"
+        return Text(text).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.85)
     }
 }
 

@@ -1,0 +1,2 @@
+# Widget display update
+The user approved dated reset labels, activity in hours and minutes and Option C for expanded token totals. Integrate the two local widget commits on main, preserving compact typography, token values and unrelated release work. Verify Swift time boundaries, preview metrics and layouts, offline tests, signed build and secret scans. The user requested installation, publication and merge. Install locally and publish after independent review. Human squash required under the current merge controls.
