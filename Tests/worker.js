@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const event = () => ({addListener(fn) { this.fire = fn; }});
 const alarms = new Map();
 const reports = [];
-let desktop, terminal, badge;
+let desktop, terminal, badge, offline, takeOver, nextID = 0;
+const tabs = new Map();
 const chrome = {
   alarms: {onAlarm:event(), create:(key, value) => alarms.set(key, value),
     clear:key => alarms.delete(key)},
@@ -14,10 +15,17 @@ const chrome = {
     return {ok: sample.used !== undefined};
   }},
   tabs: {
-    async create({url}) { return {id:url}; },
+    onActivated:event(),
+    async create({url}) { tabs.set(++nextID, url); return {id:nextID}; },
     async get() { return {status:'complete', active:false}; },
-    async remove() {},
-    async sendMessage(url) {
+    async remove(id) { tabs.delete(id); },
+    async sendMessage(id) {
+      const url = tabs.get(id);
+      if (takeOver && url.endsWith('cursor')) {
+        this.onActivated.fire({tabId:id});
+        takeOver = false;
+      }
+      if (offline) throw Error('No content script');
       if (url.includes('claude.ai')) return {five_hour:{}, seven_day:{}};
       return (url.endsWith('cursor') ? desktop : terminal) || {missing:'usage summary'};
     }
@@ -50,4 +58,15 @@ async function tick() {
   await tick();
   assert.equal(reports.at(-1).build, null);
   assert.equal(reports.at(-1).used, 12);
+  offline = true;
+  await tick();
+  await tick();
+  assert.equal(tabs.size, 0, 'Failed polls must close their background tabs');
+  takeOver = true;
+  await tick();
+  assert.equal(tabs.size, 1, 'Keep a tab the user selected, even after switching away');
+  offline = false;
+  await tick();
+  assert.equal(badge, '');
+  assert.equal(tabs.size, 1);
 })().catch(error => { console.error(error); process.exitCode = 1; });

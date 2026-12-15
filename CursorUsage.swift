@@ -52,12 +52,20 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
     private var poll: Task<Void, Never>?
     private var connected = false
     private var clearing = false
+    private var retryDelay: Duration = .seconds(300)
+    private var requestDashboard: (WKWebView) -> Void = { view in
+        view.load(URLRequest(url: dashboard, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
+    }
 
     init(receive: @escaping (ProviderReading?) -> Void) {
         self.receive = receive
         let configuration = WKWebViewConfiguration()
         // Keep this connection separate from other WebKit features and browser sessions.
+        #if SWITCH_TEST
+        configuration.websiteDataStore = .nonPersistent()
+        #else
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "C2BDEBCB-65AB-4930-8BAE-A21CF376DC4A")!)
+        #endif
         web = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         window.title = "Cursor usage"
@@ -90,6 +98,18 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
         window.contentView?.layoutSubtreeIfNeeded()
         return web.navigationDelegate === self && web.url == nil && !web.isLoading &&
             web.frame.width >= 700 && web.frame.height >= 450
+    }
+    func simulateOfflineStart(_ request: @escaping (WKWebView) -> Void) {
+        retryDelay = .milliseconds(75)
+        requestDashboard = request
+        show()
+        webView(web, didStartProvisionalNavigation: nil)
+        webView(web, didFailProvisionalNavigation: nil, withError: URLError(.notConnectedToInternet))
+    }
+
+    func endTest() {
+        disconnect()
+        window.close()
     }
     #endif
 
@@ -129,18 +149,31 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
         guard !clearing else { return }
         poll?.cancel()
         status.stringValue = "Checking shared weekly usage…"
-        web.load(URLRequest(url: dashboard, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
+        requestDashboard(web)
         schedule()
     }
 
     private func schedule() {
         poll?.cancel()
-        poll = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(300))
+        poll = Task { [weak self, retryDelay] in
+            try? await Task.sleep(for: retryDelay)
             guard !Task.isCancelled, let self, self.connected || self.window.isVisible else { return }
             self.load()
         }
     }
+
+    private func failed(_ error: Error) {
+        guard !clearing, connected || window.isVisible,
+              (error as? URLError)?.code != .cancelled else { return }
+        status.stringValue = "Couldn’t load usage · Retrying in 5 minutes"
+        schedule()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: Error) { failed(error) }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,
+                 withError error: Error) { failed(error) }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard !clearing, web.url?.scheme == "https", connected || window.isVisible else { return }

@@ -10,6 +10,14 @@ import WebKit
         precondition(cursorUsage.absoluteString == "https://cursor.com/dashboard?tab=usage")
         let connection = CursorConnection { _ in }
         precondition(connection.readyForSignIn)
+        var attempts = 0
+        connection.simulateOfflineStart { _ in attempts += 1 }
+        for _ in 0..<50 where attempts < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        precondition(attempts >= 2, "Offline startup should retry")
+        connection.endTest()
+        let finalCount = attempts
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(attempts == finalCount, "Disconnect must cancel retries")
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: config)
