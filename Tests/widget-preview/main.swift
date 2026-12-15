@@ -24,6 +24,8 @@ enum WidgetChecks {
         precondition(entry.columns(for: .overview).last?.quota == nil)
         precondition(entry.transitionDates.contains(short.reset!))
         precondition(entry.transitionDates.contains(Date(timeIntervalSince1970: stamp - 180).addingTimeInterval(600)))
+        precondition(entry.overviewCards.first?.allowanceLabel == "Weekly remaining")
+        precondition(entry.overviewCards.last?.allowanceLabel == "Quota unavailable")
         try draw(entry, .overview, "overview")
         try draw(entry, .single, "single")
         var demo = usage
@@ -36,6 +38,11 @@ enum WidgetChecks {
         precondition(demo.recentUse("Codex", at: now) != nil)
         precondition(demo.recentUse("Codex", at: now.addingTimeInterval(180)) == nil)
         try draw(sample, .overview, "overview-dark", dark: true)
+        var missing = demo
+        missing.providers = [codex, ProviderReading(name: "Claude", plan: "Pro"), ProviderReading(name: "Cursor")]
+        missing.monthly = MonthlyUsage(month: UsageSnapshot.monthKey(now), codex: 3440000000, claude: 22560000)
+        missing.lastActivity?["Claude"] = now.addingTimeInterval(-14280)
+        try draw(UsageEntry(date: now, usage: missing), .overview, "recovery", dark: true, large: true)
         try draw(sample, .single, "single-dark", dark: true)
         try draw(sample, .detail, "detail-dark", dark: true)
         let monthEnd = ISO8601DateFormatter().date(from: "2027-01-01T00:00:00Z")!

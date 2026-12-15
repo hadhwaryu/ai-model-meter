@@ -10,6 +10,12 @@ import WebKit
         precondition(cursorUsage.absoluteString == "https://cursor.com/dashboard?tab=usage")
         let connection = CursorConnection { _ in }
         precondition(connection.readyForSignIn)
+        var resumed = 0
+        connection.simulateResume { _ in resumed += 1 }
+        precondition(resumed == 1, "An opted-in connection should resume without a window")
+        connection.pause()
+        try await Task.sleep(for: .milliseconds(180))
+        precondition(resumed == 1, "Pausing must prevent background retries")
         var attempts = 0
         connection.simulateOfflineStart { _ in attempts += 1 }
         for _ in 0..<50 where attempts < 2 { try await Task.sleep(for: .milliseconds(20)) }

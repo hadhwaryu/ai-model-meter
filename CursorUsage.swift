@@ -50,6 +50,7 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
     private let status = NSTextField(labelWithString: "Sign in for shared weekly usage")
     private let receive: (ProviderReading?) -> Void
     private var poll: Task<Void, Never>?
+    var onSessionEnd: (() -> Void)?
     private var connected = false
     private var clearing = false
     private var retryDelay: Duration = .seconds(300)
@@ -99,6 +100,12 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
         return web.navigationDelegate === self && web.url == nil && !web.isLoading &&
             web.frame.width >= 700 && web.frame.height >= 450
     }
+    func simulateResume(_ request: @escaping (WKWebView) -> Void) {
+        retryDelay = .milliseconds(75)
+        requestDashboard = request
+        resume()
+    }
+
     func simulateOfflineStart(_ request: @escaping (WKWebView) -> Void) {
         retryDelay = .milliseconds(75)
         requestDashboard = request
@@ -112,6 +119,13 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
         window.close()
     }
     #endif
+
+    // Only invoked for a previously successful, still-enabled session.
+    func resume() {
+        guard !clearing, !connected, !window.isVisible else { return }
+        connected = true
+        load()
+    }
 
     func show() {
         window.makeKeyAndOrderFront(nil)
@@ -137,6 +151,7 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
 
     @objc private func disconnect() {
         guard !clearing else { return }
+        onSessionEnd?()
         clearing = true
         stop()
         web.loadHTMLString("", baseURL: nil)
@@ -184,6 +199,7 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
         guard !clearing, web.url?.scheme == "https", connected || window.isVisible else { return }
         window.title = "Cursor usage · " + (web.url?.host ?? "")
         guard isDashboard(web.url) else {
+            onSessionEnd?()
             stop()
             status.stringValue = "Sign in here · Google opens Brave for viewing only"
             return
@@ -222,6 +238,7 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
         if url.absoluteString == "about:blank" { return true }
         guard !clearing else { return false }
         if googleLogin(url) {
+            onSessionEnd?()
             stop()
             status.stringValue = "Google sign-in is browser only · No in-app sync"
             if window.isVisible { openBrowser() }

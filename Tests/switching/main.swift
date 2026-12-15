@@ -17,6 +17,20 @@ enum SwitchingChecks {
             reloads += 1
         }
         precondition(store.setupHint == nil)
+        precondition(BridgeSetup.detect(home: dir) == .missing)
+        let launcher = dir.appendingPathComponent(".local/bin/ai-usage-grok")
+        try FileManager.default.createDirectory(at: launcher.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        try Data().write(to: launcher)
+        precondition(BridgeSetup.detect(home: dir) == .incomplete)
+        let partial = UsageStore(fixture: UsageSnapshot(lastSuccess: Date(), providers: [
+            rows[0], ProviderReading(name: "Claude", plan: "Pro")], enabledProviders: names),
+            url: url, reload: {})
+        precondition(partial.connection("Codex") == .connected)
+        precondition(partial.missingConnections == ["Claude", "Cursor"])
+        let response = try JSONDecoder().decode(LiveUsage.self, from: Data(#"{"issues":{"Claude":"signedOut","Cursor":"retry"}}"#.utf8))
+        precondition(response.issues?["Claude"] == .signedOut)
+        precondition(response.issues?["Cursor"] == .retry)
         let empty = UsageStore(fixture: UsageSnapshot(), url: url, reload: {})
         precondition(empty.setupHint?.contains("Refresh") == true)
         empty.select("Cursor")
@@ -28,6 +42,11 @@ enum SwitchingChecks {
         precondition(empty.usage.focus(at: Date().addingTimeInterval(601))?.primary == nil)
         empty.receiveCursor(nil)
         precondition(UsageSnapshot.load(from: url).focus(at: Date())?.primary == nil)
+        let recovery = ImageRenderer(content: ConnectionDetail(store: partial, name: "Claude", done: {})
+            .background(Color.white).environment(\.colorScheme, .light))
+        recovery.scale = 2
+        let recoveryData = NSBitmapImageRep(cgImage: recovery.cgImage!).representation(using: .png, properties: [:])!
+        try recoveryData.write(to: URL(fileURLWithPath: "build/claude-connect.png"))
         let preview = ImageRenderer(content: UsageDetail(store: empty).background(Color.white)
             .environment(\.colorScheme, .light))
         preview.scale = 2
@@ -90,9 +109,11 @@ enum SwitchingChecks {
         precondition(preferences.load() == ["Claude", "Cursor"])
         selected.receiveCursor(native)
         precondition(selected.seen.contains("Cursor"))
+        precondition(selected.missingConnections == ["Claude"])
         try selected.applyProviders([])
         selected.receiveCursor(native)
         precondition(UsageSnapshot.load(from: url).providers?.isEmpty != false)
+        precondition(selected.missingConnections.isEmpty)
         precondition(selected.readings.isEmpty && selected.focus == nil && preferences.load() == [])
         try preferences.save(["Cursor"])
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)

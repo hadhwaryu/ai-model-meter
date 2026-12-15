@@ -63,15 +63,28 @@ struct ProviderChoices {
     }
 }
 
+enum ConnectionState: String {
+    case connected = "Connected"
+    case checking = "Checking…"
+    case setup = "Setup needed"
+    case signedOut = "Sign-in required"
+    case noLimits = "No limits reported"
+    case retry = "Check failed · Retrying"
+    case dashboard = "Check dashboard access"
+    case stale = "Reading expired · Retrying"
+}
+
 struct ProviderChooser: View {
     @ObservedObject var store: UsageStore
+    var connect: (String) -> Void
     var finish: () -> Void
     @State private var detected: Set<String>
     @State private var chosen: Set<String>
     @State private var failed = false
     @State private var scanned = false
 
-    init(store: UsageStore, detected: Set<String> = ProviderChoices.detect(), finish: @escaping () -> Void) {
+    init(store: UsageStore, detected: Set<String> = ProviderChoices.detect(), connect: @escaping (String) -> Void = { _ in }, finish: @escaping () -> Void) {
+        self.connect = connect
         self.store = store
         self.finish = finish
         _detected = State(initialValue: detected)
@@ -80,10 +93,8 @@ struct ProviderChooser: View {
     }
 
     private func status(_ name: String) -> String {
-        if store.readings.first(where: { $0.name == name })?.primary != nil { return "Connected" }
         if !store.needsSetup && store.enabled.contains(name) {
-            if store.refreshing { return "Checking…" }
-            return store.seen.contains(name) ? "Reconnect or retry" : "Setup needed"
+            return store.connection(name).rawValue
         }
         return detected.contains(name) ? "Detected on this Mac" : "Not detected"
     }
@@ -109,12 +120,21 @@ struct ProviderChooser: View {
                     }
                 }.toggleStyle(.switch)
                 .accessibilityLabel(Text(title + ", " + status(name)))
+                if chosen.contains(name), store.enabled.contains(name), !store.needsSetup {
+                    Button("Manage " + title + "…") { connect(name) }
+                        .font(.caption).buttonStyle(.link).padding(.leading, 32)
+                        .disabled(chosen != Set(store.enabled))
+                }
             }
             Divider()
             Button(scanned ? "Checked · Scan again" : "Check for new tools") {
                 detected = ProviderChoices.detect()
                 scanned = true
             }.buttonStyle(.link)
+            if !store.needsSetup && !store.enabled.isEmpty {
+                Button(store.refreshing ? "Checking…" : "Check connections") { Task { await store.refresh() } }
+                    .disabled(store.refreshing || chosen != Set(store.enabled))
+            }
             if failed {
                 Text("Couldn’t save provider settings. Check the permissions on the app’s support folder.")
                     .foregroundStyle(.red).font(.caption).fixedSize(horizontal: false, vertical: true)
@@ -136,5 +156,131 @@ struct ProviderChooser: View {
                 }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }
         }.padding(16).frame(width: 302)
+    }
+}
+
+enum BridgeSetup {
+    case missing, incomplete, installed
+
+    static let folder = "Library/Application Support/AI Usage/Grok Extension"
+
+    static func detect(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Self {
+        let paths = [folder, ".local/bin/ai-usage-grok",
+                     "Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/local.ai_usage.grok.json"]
+        let found = paths.filter { FileManager.default.fileExists(atPath: home.appendingPathComponent($0).path) }
+        if found.isEmpty { return .missing }
+        return found.count == paths.count ? .installed : .incomplete
+    }
+}
+
+struct ConnectionDetail: View {
+    @ObservedObject var store: UsageStore
+    let name: String
+    let done: () -> Void
+    @State private var bridge = BridgeSetup.detect()
+    @State private var installing = false
+    @State private var installFailed = false
+    @State private var confirmInstall = false
+
+    private var title: String { name == "Cursor" ? "Grok Build" : name }
+    private var state: ConnectionState { store.connection(name) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                ProviderMark(name: name, size: 22)
+                Text(title).font(.headline)
+                Spacer()
+                Button("Done", action: done).foregroundStyle(Color.accentColor)
+            }
+            Text(state.rawValue).fontWeight(.medium)
+                .foregroundStyle(state == .connected ? Color.green : .secondary)
+            if let reading = store.readings.first(where: { $0.name == name }), let quota = reading.primary {
+                Text("\(quota.remaining)% left · \(quota.title)")
+                if let source = reading.source { Text("Source · " + source).font(.caption) }
+            } else if state == .retry || state == .stale {
+                Text("Check your connection. The meter will retry automatically.").font(.callout)
+            } else if state == .noLimits {
+                Text("The provider returned no allowance window. Signing in again may not change this.").font(.callout)
+            }
+            Divider()
+            if name == "Cursor" {
+                Button("Cursor sign-in for weekly limits…") { store.cursorConnection.show() }.foregroundStyle(Color.accentColor)
+                Text("Use email to sync shared Grok limits. Sync resumes on launch until disabled or disconnected. Google opens Brave for viewing only.").font(.callout)
+            } else if state != .connected && state != .noLimits {
+                if name == "Codex" && state == .setup {
+                    Text("Install the Codex CLI or ChatGPT with its bundled CLI, then check again.").font(.callout)
+                } else if name == "Codex" || state == .signedOut || store.signingIn == name || store.loginFailure == name {
+                    Button("Sign in to " + (name == "Codex" ? name : "Claude Code") + "…") {
+                        Task { await store.signIn(name) }
+                    }.foregroundStyle(Color.accentColor).disabled(store.signingIn != nil)
+                    if store.signingIn == name {
+                        Text("Finish signing in with your provider. The meter will check again.").font(.callout)
+                    } else if store.loginFailure == name {
+                        Text(name == "Codex" ? "Couldn’t sign in. Check the CLI and run codex login in Terminal."
+                             : "Couldn’t sign in. Run claude auth login in Terminal.").font(.callout)
+                    }
+                }
+                if name == "Claude" {
+                    Text("Claude Code can report a plan without limits. Use the status line or connect Brave below.").font(.callout)
+                    Link("Claude Code status line setup", destination: URL(string: "https://github.com/hadhwaryu/ai-model-meter/blob/main/docs/providers.md#optional-claude-code-limits")!)
+                }
+            }
+            if name != "Codex" && (state != .connected || bridge == .installed) { dashboardSetup }
+            Divider()
+            Button(store.refreshing ? "Checking…" : "Check connection") {
+                bridge = BridgeSetup.detect()
+                Task { await store.refresh() }
+            }.foregroundStyle(Color.accentColor).disabled(store.refreshing)
+        }
+        .buttonStyle(.plain)
+        .tint(.accentColor)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(16).frame(width: 320)
+    }
+
+    @ViewBuilder private var dashboardSetup: some View {
+        Divider()
+        Text("Brave dashboard").font(.headline)
+        if let brave = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.brave.Browser") {
+            if bridge == .missing {
+                Text("Use your signed-in Brave profile. One-time extension setup required.").font(.callout)
+            }
+            if bridge == .installed {
+                Text("In brave://extensions, enable Developer mode and load the unpacked folder, or reload the extension. Sign in, then click the extension to refresh.").font(.callout)
+                Button("Show extension folder") {
+                    NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(BridgeSetup.folder))
+                }
+                .foregroundStyle(Color.accentColor)
+                Button("Open " + title + " in Brave") {
+                    let url = name == "Claude" ? URL(string: "https://claude.ai/new#settings/usage")! : dashboard
+                    NSWorkspace.shared.open([url], withApplicationAt: brave, configuration: NSWorkspace.OpenConfiguration())
+                }.foregroundStyle(Color.accentColor)
+            }
+            if bridge == .incomplete || installFailed {
+                Text("Setup incomplete. Check the existing registration before reinstalling.").font(.callout)
+                Link("Brave setup and repair", destination: URL(string: "https://github.com/hadhwaryu/ai-model-meter#optional-brave-dashboard-support")!)
+            } else {
+                Button(bridge == .installed ? "Update Brave integration…" : "Connect Brave…") {
+                    confirmInstall = true
+                }.foregroundStyle(Color.accentColor).disabled(installing)
+                .alert("Set up Brave dashboard access?", isPresented: $confirmInstall) {
+                    Button("Cancel", role: .cancel) {}
+                    Button(bridge == .installed ? "Update" : "Install") {
+                        installing = true
+                        Task {
+                            let args = bridge == .installed ? ["install", "--update"] : ["install"]
+                            installFailed = !(await UsageReader.perform(args))
+                            bridge = BridgeSetup.detect()
+                            installing = false
+                        }
+                    }
+                } message: {
+                    Text("This registers the local helper and copies the extension. After you enable it, it opens selected Claude and Grok dashboards every five minutes and sends plans, limits and usage totals to this Mac. Browser accounts can differ from CLI accounts.")
+                }
+            }
+        } else {
+            Text("Brave is unavailable. Use the connection method above.").font(.callout)
+        }
     }
 }

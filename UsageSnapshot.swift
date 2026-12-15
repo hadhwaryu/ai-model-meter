@@ -358,7 +358,12 @@ extension UsageSnapshot {
     }
 }
 
+enum ConnectionIssue: String, Decodable {
+    case setup, signedOut, noLimits, retry, dashboard
+}
+
 struct LiveUsage: Decodable {
+    let issues: [String: ConnectionIssue]?
     let providers: [ProviderReading]?
     let planType: String?
     let quotas: [Quota]?
@@ -366,10 +371,11 @@ struct LiveUsage: Decodable {
 
     // Decode independent feeds separately so a malformed Codex window cannot
     // erase a successful plan lookup for another provider.
-    private enum Keys: CodingKey { case providers, planType, quotas, buckets }
+    private enum Keys: CodingKey { case providers, planType, quotas, buckets, issues }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: Keys.self)
+        issues = try? fields.decode([String: ConnectionIssue].self, forKey: .issues)
         if var rows = try? fields.nestedUnkeyedContainer(forKey: .providers) {
             var valid: [ProviderReading] = []
             while !rows.isAtEnd {

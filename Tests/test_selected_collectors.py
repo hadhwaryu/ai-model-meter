@@ -40,6 +40,39 @@ class SelectedCollectors(unittest.TestCase):
                     runpy.run_path(str(ROOT / "check-usage.py"), run_name="__main__")
                 self.assertEqual(probes - {"Claude.app", "Cursor.app"}, expected)
 
+    def test_stale_dashboard_does_not_hide_claude_sign_in(self):
+        self.config.write_text('["Claude"]')
+        self.config.chmod(0o600)
+        cli = self.home / ".local/bin/claude"
+        cli.parent.mkdir(parents=True)
+        cli.touch(mode=0o700)
+        # Model a trusted home independently of runner temp aliases and shared parents.
+        real_stat = Path.stat
+        ancestors = set(self.home.parents)
+
+        def fixture_stat(path, *args, **kwargs):
+            return real_stat(self.home if path in ancestors else path, *args, **kwargs)
+
+        dashboard = self.config.with_name("claude-dashboard.json")
+        limits = {"five_hour": {"used_percentage": 40}, "seven_day": {"used_percentage": 25}}
+        for age in (601, 1):
+            dashboard.write_text(json.dumps({"observedAt": 10000 - age, "claude": limits}))
+            dashboard.chmod(0o600)
+            with patch("sys.argv", ["check-usage.py", "--selected"]), patch("time.time", return_value=10000), \
+                    patch("sys.stdout", io.StringIO()) as output, \
+                    patch("pathlib.Path.resolve", lambda path, **kwargs: path), \
+                    patch("pathlib.Path.stat", fixture_stat), \
+                    patch("subprocess.run", return_value=SimpleNamespace(stdout='{"loggedIn":false}')) as run:
+                runpy.run_path(str(ROOT / "check-usage.py"), run_name="__main__")
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], [cli, "auth", "status", "--json"])
+            result = json.loads(output.getvalue())
+            if age == 601:
+                self.assertEqual(result.get("issues"), {"Claude": "signedOut"})
+            else:
+                self.assertNotIn("issues", result)
+                self.assertEqual(len(result["providers"][0]["quotas"]), 2)
+
     def test_selected_requires_a_preference(self):
         with patch("sys.argv", ["check-usage.py", "--selected"]), patch("sys.stdout", io.StringIO()) as output, \
                 patch("pathlib.Path.resolve", side_effect=AssertionError("unexpected executable probe")):

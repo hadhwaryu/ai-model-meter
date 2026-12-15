@@ -175,7 +175,7 @@ struct ActivityDot: View {
     var body: some View {
         Image(systemName: "circle.fill")
             .font(.system(size: 7))
-            .foregroundStyle(unavailable ? Color.red : last == nil ? .gray : .green)
+            .foregroundStyle(unavailable || last == nil ? Color.gray : .green)
             .symbolEffect(.pulse, options: .repeating, isActive: last != nil && !reduceMotion && !unavailable)
             .frame(width: 7, height: 7)
             .accessibilityLabel(unavailable ? "Allowance unavailable" : last == nil ? "No recent usage detected" : "Recent usage")

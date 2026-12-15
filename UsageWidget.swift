@@ -61,6 +61,7 @@ struct RingColumn {
     let name: String
     let displayName: String
     let quota: Quota?
+    var allowanceLabel: String { quota.map { $0.title + " remaining" } ?? "Quota unavailable" }
 }
 
 extension UsageEntry {
@@ -211,6 +212,7 @@ struct ProviderRings: View {
             HStack {
                 Text(entry.preview ? "AI Model Meter · Sample" : "AI Model Meter").font(.headline)
                 Spacer(minLength: 4)
+                Text("Monthly tokens").foregroundStyle(.secondary).font(.caption)
             }
             let layout = expanded ? AnyLayout(VStackLayout(spacing: 7)) : AnyLayout(HStackLayout(spacing: 5))
             layout {
@@ -228,7 +230,6 @@ struct ProviderRings: View {
                             if selected { card.strokeBorder(.primary.opacity(0.3), lineWidth: 1) }
                         }
                         .padding(.vertical, metrics.inset)
-                        .padding(.horizontal, recent ? 0 : (expanded ? 6 : 3))
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                 }
@@ -257,7 +258,7 @@ struct ProviderRings: View {
             if expanded, let last = entry.usage.lastActivity?[name], last <= entry.date {
                 Text("Used \(widgetAge(last, at: entry.date))")
             } else {
-                Text(recent ? "Recent" : column.quota == nil ? "No quota" : "Idle")
+                Text(recent ? "Recent" : column.quota == nil ? "No activity data" : "Idle")
             }
         }.foregroundStyle(.secondary)
         let tokens = Text(entry.usage.monthlyLabel(for: name, at: entry.date) ?? "—")
@@ -265,13 +266,16 @@ struct ProviderRings: View {
         let source = Text(entry.usage.monthlySource(for: name, at: entry.date)).foregroundStyle(.secondary)
         if expanded {
             HStack(spacing: 10) {
-                badge(column, size: metrics.ring)
+                badge(column, size: metrics.ring).frame(width: 64)
                 VStack(alignment: .leading, spacing: 3) {
                     title
                     status
+                    Text(column.allowanceLabel).fontWeight(.medium)
                     if let quota = column.quota {
-                        Text(quota.title).fontWeight(.medium)
-                        reset(quota)
+                        if let date = quota.reset {
+                            Text("Resets " + date.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+                                .foregroundStyle(.secondary).lineLimit(2)
+                        } else { reset(quota) }
                     }
                 }
                 Spacer(minLength: 0)
@@ -285,7 +289,7 @@ struct ProviderRings: View {
                 VStack(spacing: 1) {
                     title
                     badge(column, size: max(30, min(metrics.ring, bounds.size.height - 70)))
-                    Text(column.quota?.title ?? "Unavailable").foregroundStyle(.secondary)
+                    Text(column.allowanceLabel).foregroundStyle(.secondary)
                     HStack(spacing: 3) {
                         tokens
                         source
@@ -313,8 +317,10 @@ struct ProviderRings: View {
             QuotaBadge(quota: quota, diameter: size, showsPercent: true)
                 .accessibilityLabel("\(quota.remaining)% remaining")
         } else {
-            Image(systemName: "circle.dotted").resizable().foregroundStyle(.secondary)
+            Circle().strokeBorder(.secondary.opacity(0.3), lineWidth: 2)
+                .overlay(Image(systemName: "minus").font(.headline).foregroundStyle(.secondary))
                 .frame(width: size, height: size)
+                .accessibilityLabel("Quota unavailable")
         }
     }
 
