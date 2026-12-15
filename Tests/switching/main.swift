@@ -97,6 +97,7 @@ enum SwitchingChecks {
         precondition(empty.setupHint?.contains("Refresh") == true)
         empty.select("Cursor")
         precondition(empty.setupHint?.contains("Grok") == true)
+        precondition(empty.setupHint?.contains("Cursor sign-in for weekly limits") == true, "Obsolete Cursor action")
         let native = ProviderReading(name: "Cursor", quotas: [Quota(usedPercent: 6, windowDurationMins: 10080, resetsAt: nil, meter: "Grok shared")], observedAt: Date().timeIntervalSince1970, source: "WebKit")
         empty.receiveCursor(native)
         precondition(empty.focus?.primary?.remaining == 94)

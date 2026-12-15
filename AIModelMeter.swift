@@ -137,7 +137,7 @@ final class UsageStore: ObservableObject {
             return "Retry with Refresh. If usage stays unavailable, reconnect this provider."
         }
         switch focus?.name {
-        case "Cursor": return "Choose Cursor usage for shared Grok limits. Google opens Brave for viewing only."
+        case "Cursor": return "Open the connection panel and choose “Cursor sign-in for weekly limits…” for shared Grok limits. Google opens Brave for viewing only."
         case "Claude": return "Connect the Claude Code status line or the Claude dashboard in Brave to see limits."
         case "Codex": return "Check your Codex CLI sign-in, then choose Refresh. Some plans omit limits."
         default: return "Sign in to a supported provider, then choose Refresh. Select a provider for setup tips."
