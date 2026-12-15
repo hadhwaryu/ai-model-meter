@@ -301,7 +301,7 @@ enum AIModelMeter {
            NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: {
                $0.processIdentifier != getpid() && !$0.isTerminated
            }) { return }
-        let controller = MenuBarController()
+        let controller = MenuBarController(store: UsageStore())
         app.delegate = controller
         withExtendedLifetime(controller) { app.run() }
     }
@@ -309,9 +309,15 @@ enum AIModelMeter {
 
 @MainActor
 final class MenuBarController: NSObject, NSApplicationDelegate {
-    private let store = UsageStore()
+    private let store: UsageStore
+    private(set) var settingsWindow: NSWindow?
+
+    init(store: UsageStore) {
+        self.store = store
+    }
+
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let popover = NSPopover()
+    let popover = NSPopover()
     private var observation: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -320,17 +326,52 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         button.action = #selector(toggleDetail)
         button.imagePosition = .imageOnly
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: UsageDetail(store: store))
+        popover.animates = false
+        popover.contentViewController = NSHostingController(rootView: UsageDetail(store: store) { [weak self] provider in
+            self?.showSettings(provider)
+        })
         updateButton()
-        if store.needsSetup { DispatchQueue.main.async { self.toggleDetail() } }
+        if store.needsSetup { DispatchQueue.main.async { self.showDetail() } }
         observation = store.objectWillChange.sink { [weak self] in
             Task { @MainActor in self?.updateButton() }
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !popover.isShown { toggleDetail() }
+        showDetail()
         return false
+    }
+
+    static func isOverview(_ activity: NSUserActivity) -> Bool {
+        activity.userInfo?[WidgetCenter.UserInfoKey.kind] as? String == "ProviderOverview"
+    }
+
+    func application(_ application: NSApplication, continue userActivity: NSUserActivity,
+                     restorationHandler: @escaping ([NSUserActivityRestoring]) -> Void) -> Bool {
+        guard Self.isOverview(userActivity) else { return false }
+        DispatchQueue.main.async { self.showDetail() }
+        return true
+    }
+
+    func showSettings(_ provider: String?) {
+        popover.close()
+        let window = settingsWindow ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable],
+                                                backing: .buffered, defer: false)
+        if !window.isVisible || provider != nil {
+            let settings = MeterSettings(store: store, provider: provider) { [weak window] in
+                window?.close()
+            }
+            let host = NSHostingController(rootView: settings)
+            host.sizingOptions = [.preferredContentSize, .minSize, .maxSize]
+            window.contentViewController = host
+            window.setContentSize(host.view.fittingSize)
+            window.title = "AI Model Meter Settings"
+            window.isReleasedWhenClosed = false
+            if settingsWindow == nil { window.center() }
+            settingsWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func updateButton() {
@@ -346,12 +387,17 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleDetail() {
-        guard let button = item.button else { return }
-        if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if popover.isShown { popover.close() }
+        else { showDetail() }
+    }
+
+    private func showDetail() {
+        if store.needsSetup {
+            showSettings(nil)
+            return
         }
+        guard !popover.isShown, let button = item.button else { return }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 }
 
@@ -370,21 +416,31 @@ struct StatusMark: View {
         HStack(spacing: 4) {
             ProviderMark(name: provider?.name ?? "", size: 17, monochrome: true)
             if let quota = provider?.primary {
-                Circle().strokeBorder(.primary.opacity(0.3), lineWidth: 2)
+                Circle().strokeBorder(.primary.opacity(0.3), lineWidth: 1.5)
                     .overlay {
                         Circle().trim(from: 0, to: CGFloat(quota.remaining) / 100)
-                            .stroke(lineWidth: 2).rotationEffect(.degrees(-90)).padding(1)
-                    }.frame(width: 16, height: 16)
+                            .stroke(lineWidth: 1.5).rotationEffect(.degrees(-90)).padding(0.75)
+                        Text("\(quota.remaining)")
+                            .font(.system(size: quota.remaining == 100 ? 8 : 10, weight: .bold, design: .rounded))
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8).frame(width: 15)
+                    }.frame(width: 20, height: 20)
             } else {
                 Image(systemName: "circle.dotted")
             }
-        }.frame(height: 19)
+        }.frame(height: 20)
     }
 }
 
-struct UsageDetail: View {
+struct MeterSettings: View {
     @ObservedObject var store: UsageStore
-    @State private var settings = false
+    let done: () -> Void
+
+    init(store: UsageStore, provider: String?, done: @escaping () -> Void) {
+        self.store = store
+        self.done = done
+        _connecting = State(initialValue: provider)
+    }
+
     @State private var editingProviders = false
     @State private var connecting: String?
     @AppStorage("showRecentUsage") private var showRecent = true
@@ -402,14 +458,32 @@ struct UsageDetail: View {
         } else if store.needsSetup || editingProviders {
             ProviderChooser(store: store, connect: { connecting = $0 }) {
                 editingProviders = false
-                settings = false
             }
         } else {
-            detail
+            VStack(alignment: .leading, spacing: 14) {
+                Button("Providers…") { editingProviders = true }
+                Toggle("Show recent usage in menu", isOn: $showRecent)
+                Text("Green means recent usage within five minutes. Monthly totals use UTC. A dash means the count is unavailable."
+                     + (store.enabled.contains("Codex") ? " Codex includes local subagents." : "")
+                     + (store.enabled.contains("Claude") ? " Claude Code excludes web chats." : ""))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Divider()
+                HStack {
+                    Text(version).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Done", action: done).keyboardShortcut(.defaultAction)
+                }
+            }.padding(16).frame(width: 320)
         }
     }
+}
 
-    @ViewBuilder private var detail: some View {
+struct UsageDetail: View {
+    @ObservedObject var store: UsageStore
+    let showSettings: (String?) -> Void
+    @AppStorage("showRecentUsage") private var showRecent = true
+
+    var body: some View {
         let current = store.focus ?? ProviderReading(name: "AI Model Meter")
         let last = store.usage.recentUse(current.name, at: store.now)
         VStack(alignment: .leading, spacing: 8) {
@@ -422,9 +496,12 @@ struct UsageDetail: View {
                         .help(quota.title + " · " + quota.resetText)
                 }
             }
+            if let quota = current.primary {
+                Text(quota.title + " · " + quota.resetText)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if store.enabled.isEmpty {
                 Text("Usage checks paused").foregroundStyle(.secondary)
-                Button("Choose providers…") { editingProviders = true }.buttonStyle(.link)
             } else if showRecent || current.primary == nil || store.syncFailed {
                 HStack {
                     ActivityDot(last: last, unavailable: current.primary == nil || store.syncFailed)
@@ -434,62 +511,50 @@ struct UsageDetail: View {
                     else { Text("No recent usage detected") }
                 }.foregroundStyle(.secondary).font(.caption)
             }
-            if !settings {
-                ForEach(store.missingConnections, id: \.self) { name in
-                    Button { connecting = name } label: {
-                        HStack {
-                            Text(name == "Cursor" ? "Grok Build" : name)
-                            Spacer()
-                            Text(store.connection(name).rawValue).foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right")
-                        }.font(.caption).contentShape(Rectangle())
-                            .help(name == current.name ? store.setupHint ?? "Manage connection" : "Manage connection")
-                    }
-                }
+            if store.enabled.count > 1 {
+                Divider()
+                choice(nil)
+                ForEach(store.enabled, id: \.self) { choice($0) }
+            } else if let name = store.missingConnections.first {
+                recovery(name)
             }
             Divider()
-            if settings {
-                Button("Providers…") { editingProviders = true }.buttonStyle(.link)
-                Toggle("Show recent usage in menu", isOn: $showRecent)
-                Text("Green means recent usage within five minutes. Monthly totals use UTC. A dash means the count is unavailable."
-                     + (store.enabled.contains("Codex") ? " Codex includes local subagents." : "")
-                     + (store.enabled.contains("Claude") ? " Claude Code excludes web chats." : ""))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Done") { settings = false }.keyboardShortcut(",", modifiers: .command)
-            } else {
-                if store.enabled.count > 1 {
-                    choice(nil)
-                    ForEach(store.enabled, id: \.self) { choice($0) }
-                    Divider()
-                }
-                if store.pin == "Cursor" || store.focus?.name == "Cursor" {
-                    Menu("Cursor usage…") {
-                        Button("View dashboard in Brave") { store.cursorConnection.openBrowser() }
-                        Button("Cursor sign-in for weekly limits…") { store.cursorConnection.show() }
-                    }
-                }
-                action(store.refreshing ? "Refreshing…" : "Refresh", "arrow.clockwise", "r") {
-                    Task { await store.refresh() }
-                }.disabled(store.refreshing || store.enabled.isEmpty)
-                action("Settings…", "gearshape", ",") { settings = true }
-                action("Quit", "power", "q") { NSApp.terminate(nil) }
-            }
-            Divider()
-            Text(version).font(.caption).foregroundStyle(.secondary)
+            action(store.refreshing ? "Refreshing…" : "Refresh", "arrow.clockwise", "r") {
+                Task { await store.refresh() }
+            }.disabled(store.refreshing || store.enabled.isEmpty)
+            action("Settings…", "gearshape", ",") { showSettings(nil) }
+            action("Quit", "power", "q") { NSApp.terminate(nil) }
         }
         .buttonStyle(.plain).padding(14).frame(width: 264)
     }
 
+    private func recovery(_ name: String) -> some View {
+        Button { showSettings(name) } label: {
+            HStack(spacing: 3) {
+                Text(store.connection(name).rawValue.components(separatedBy: " · ").first ?? "Manage")
+                Image(systemName: "chevron.right")
+            }.font(.caption).foregroundStyle(Color.accentColor)
+        }.help(name == store.focus?.name ? store.setupHint ?? "Manage connection" : "Manage connection")
+        .accessibilityLabel("Manage " + ProviderReading(name: name).displayName + ", " + store.connection(name).rawValue)
+    }
+
     private func choice(_ name: String?) -> some View {
-        Button { store.select(name) } label: {
-            HStack(spacing: 9) {
-                Image(systemName: "checkmark").opacity(store.pin == name ? 1 : 0).frame(width: 14)
-                if let name { ProviderMark(name: name) }
-                else { Image(systemName: "shuffle").frame(width: 17) }
-                Text(store.readings.first { $0.name == name }?.displayName ?? name.map { ProviderReading(name: $0).displayName } ?? "Automatic")
-                Spacer()
-            }.frame(height: 21).contentShape(Rectangle())
-        }.accessibilityAddTraits(store.pin == name ? .isSelected : [])
+        let reading = store.readings.first { $0.name == name }
+        return HStack(spacing: 4) {
+            Button { store.select(name) } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "checkmark").opacity(store.pin == name ? 1 : 0).frame(width: 14)
+                    if let name { ProviderMark(name: name) }
+                    else { Image(systemName: "shuffle").frame(width: 17) }
+                    Text(name.map { ProviderReading(name: $0).displayName } ?? "Automatic").fixedSize()
+                    Spacer()
+                    if let quota = reading?.primary {
+                        Text("\(quota.remaining)%").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }.frame(height: 21).contentShape(Rectangle())
+            }.accessibilityAddTraits(store.pin == name ? .isSelected : [])
+            if let name, reading?.primary == nil { recovery(name) }
+        }
     }
 
     private func action(_ title: String, _ symbol: String, _ key: KeyEquivalent,

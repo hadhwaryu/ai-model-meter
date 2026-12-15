@@ -205,6 +205,7 @@ struct ConnectionDetail: View {
             }
             Divider()
             if name == "Cursor" {
+                Button("View dashboard in Brave") { store.cursorConnection.openBrowser() }.foregroundStyle(Color.accentColor)
                 Button("Cursor sign-in for weekly limits…") { store.cursorConnection.show() }.foregroundStyle(Color.accentColor)
                 Text("Use email to sync shared Grok limits. Sync resumes on launch until disabled or disconnected. Google opens Brave for viewing only.").font(.callout)
             } else if state != .connected && state != .noLimits {
