@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 @main
 enum SwitchingChecks {
@@ -15,6 +16,67 @@ enum SwitchingChecks {
         var reloads = 0
         let store = UsageStore(fixture: UsageSnapshot(lastSuccess: Date(), providers: rows), url: url) {
             reloads += 1
+        }
+        for left in [0, 7, 72, 100] {
+            let reading = ProviderReading(name: "Codex", quotas: [
+                Quota(usedPercent: 100 - left, windowDurationMins: 10080, resetsAt: nil)
+            ])
+            for scale: CGFloat in [1, 2] {
+                let icon = StatusMark.image(for: reading, scale: scale)!
+                let bitmap = NSBitmapImageRep(data: icon.tiffRepresentation!)!
+                let center = bitmap.pixelsWide - bitmap.pixelsHigh / 2
+                let radius = bitmap.pixelsHigh / 5
+                var ink: CGFloat = 0
+                for x in (center - radius)...(center + radius) {
+                    for y in (bitmap.pixelsHigh / 2 - radius)...(bitmap.pixelsHigh / 2 + radius) {
+                        ink += bitmap.colorAt(x: x, y: y)!.alphaComponent
+                    }
+                }
+                precondition(icon.isTemplate && ink > 2, "Missing percentage in ring")
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(fileURLWithPath: "build/ring-\(left)-\(Int(scale)).png"))
+            }
+        }
+        let activity = NSUserActivity(activityType: "test")
+        precondition(!MenuBarController.isOverview(activity))
+        activity.userInfo = [WidgetCenter.UserInfoKey.kind: "ProviderOverview"]
+        precondition(MenuBarController.isOverview(activity))
+        if CommandLine.arguments.contains("--windows") {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.finishLaunching()
+            let controller = MenuBarController(store: store)
+            controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+            func settle() {
+                let end = Date().addingTimeInterval(0.5)
+                while Date() < end, let event = app.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) {
+                    app.sendEvent(event)
+                    app.updateWindows()
+                }
+            }
+            settle()
+            for _ in 0..<2 {
+                precondition(controller.application(app, continue: activity, restorationHandler: { _ in }))
+                settle()
+                precondition(controller.popover.isShown && controller.settingsWindow == nil)
+            }
+            controller.showSettings(nil)
+            settle()
+            let window = controller.settingsWindow!
+            precondition(window.isVisible && !controller.popover.isShown, "visible \(window.isVisible) popover \(controller.popover.isShown) size \(window.frame)")
+            controller.showSettings(nil)
+            precondition(controller.settingsWindow === window)
+            let view = window.contentView!
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])!
+                .write(to: URL(fileURLWithPath: "build/settings.png"))
+            window.close()
+            _ = controller.applicationShouldHandleReopen(app, hasVisibleWindows: false)
+            settle()
+            precondition(controller.popover.isShown && !window.isVisible)
+            controller.popover.performClose(nil)
+            settle()
         }
         precondition(store.setupHint == nil)
         precondition(BridgeSetup.detect(home: dir) == .missing)
@@ -35,6 +97,7 @@ enum SwitchingChecks {
         precondition(empty.setupHint?.contains("Refresh") == true)
         empty.select("Cursor")
         precondition(empty.setupHint?.contains("Grok") == true)
+        precondition(empty.setupHint?.contains("Cursor sign-in for weekly limits") == true, "Obsolete Cursor action")
         let native = ProviderReading(name: "Cursor", quotas: [Quota(usedPercent: 6, windowDurationMins: 10080, resetsAt: nil, meter: "Grok shared")], observedAt: Date().timeIntervalSince1970, source: "WebKit")
         empty.receiveCursor(native)
         precondition(empty.focus?.primary?.remaining == 94)
@@ -47,7 +110,7 @@ enum SwitchingChecks {
         recovery.scale = 2
         let recoveryData = NSBitmapImageRep(cgImage: recovery.cgImage!).representation(using: .png, properties: [:])!
         try recoveryData.write(to: URL(fileURLWithPath: "build/claude-connect.png"))
-        let preview = ImageRenderer(content: UsageDetail(store: empty).background(Color.white)
+        let preview = ImageRenderer(content: UsageDetail(store: empty, showSettings: { _ in }).background(Color.white)
             .environment(\.colorScheme, .light))
         preview.scale = 2
         let setup = NSBitmapImageRep(cgImage: preview.cgImage!).representation(using: .png, properties: [:])!
@@ -79,7 +142,13 @@ enum SwitchingChecks {
             images[expected] = mask
         }
         precondition(images.count == 3 && reloads == 4)
-        let menu = ImageRenderer(content: UsageDetail(store: store)
+        let sample = zip(names, [28, 18, 4]).map { name, used in
+            ProviderReading(name: name, quotas: [
+                Quota(usedPercent: used, windowDurationMins: 10080, resetsAt: nil, resetDay: "Friday")
+            ])
+        }
+        let demo = UsageStore(fixture: UsageSnapshot(lastSuccess: Date(), providers: sample), url: url, reload: {})
+        let menu = ImageRenderer(content: UsageDetail(store: demo, showSettings: { _ in })
             .background(Color(white: 0.12)).environment(\.colorScheme, .dark))
         menu.scale = 2
         let png = NSBitmapImageRep(cgImage: menu.cgImage!).representation(using: .png, properties: [:])!

@@ -43,7 +43,7 @@ Look near the clock for the ring. Click it and choose **Refresh** to check the f
 
 ### Add the desktop widget
 
-Right-click the desktop, choose **Edit Widgets**, search for **AI Model Meter**, then choose either size of **Overview**. Keep the menu bar app running. macOS decides when to redraw widgets.
+Right-click the desktop, choose **Edit Widgets**, search for **AI Model Meter**, then choose either size of **Overview**. Click the widget to open the same dropdown as the menu bar ring. The number inside the ring is the percentage remaining. Keep the menu bar app running. macOS decides when to redraw widgets.
 
 ## Connect providers
 
@@ -51,7 +51,7 @@ On first launch, confirm which tools to check. AI Model Meter suggests tools fou
 
 Open **Settings → Providers** to change the list or check for new tools. Turn every provider off to pause. One selection gets a single large ring. Two or three share the widget. **Automatic** and pinning appear with multiple selections. If a reading expires, the provider stays visible while the app retries.
 
-Select the tools you use. The meter checks existing connections first. Click a provider with missing limits in the menu or choose **Settings → Providers → Manage**. **Check connections** retries saved selections. A failed refresh alone does not mean your login expired.
+Select the tools you use. The meter checks existing connections first. Click the connection status beside a provider in the menu or choose **Settings → Providers → Manage**. **Check connections** retries saved selections. A failed refresh alone does not mean your login expired.
 
 **Sign in** starts the selected provider’s CLI login. Complete it in your browser. For Claude limits, use the status line or choose **Connect Brave**. Confirm the local installation, then enable the unpacked extension in Brave as described below. Only the extension can send readings from your Brave session. **Update Brave integration** runs the bundled updater and requires reloading the extension.
 
@@ -67,7 +67,7 @@ The Grok Build ring shows a shared allowance. You cannot infer a personal Grok B
 
 ### Cursor usage
 
-Select **Grok Build** in the menu, then **Cursor usage…**. No other provider needs to be connected.
+Open **Settings → Providers → Manage Cursor / Grok Build…**. No other provider needs to be connected.
 
 - **View dashboard in Brave** opens Cursor’s usage page with your browser session. Cursor may redirect to Grok. Viewing the dashboard requires no extension and does not send a reading back to the app.
 - **Cursor sign-in for weekly limits…** opens a separate in-app session. Use email for the shared weekly ring. Google opens Brave for viewing only. After a successful reading, you can close the window. AI Model Meter checks every five minutes while running. After a successful in-app reading, checks resume on launch while Grok Build stays enabled. Disabling it stops background checks. Reopen Cursor sign-in to resume after enabling it again. Choose **Disconnect** to clear this in-app session.
@@ -129,7 +129,7 @@ The [monthly counter](monthly.py) reads local usage logs. The app saves your sel
 
 | Symptom | What to try |
 | --- | --- |
-| Dash or unavailable allowance | Open the affected provider in the menu and check its connection. Some accounts report no weekly window. |
+| Dash or unavailable allowance | Click the affected provider’s status in the menu and check its connection. Some accounts report no weekly window. |
 | No plan label | Refresh and check that the CLI reports a supported plan. Older snapshots have no plan field. |
 | Widget lags behind the menu | Check the menu selection and make sure only one copy is running. Leave the app running while macOS schedules the redraw. |
 | CLI works only in Terminal | The app ignores shell PATH. Use the ChatGPT bundle or a native CLI at `/opt/homebrew/bin/codex` or `/usr/local/bin/codex`. Symlinks must stay under the same installation prefix. Custom Node version managers are unsupported. |
@@ -149,6 +149,8 @@ build/tests
 swiftc -D WIDGET_PREVIEW -parse-as-library UsageSnapshot.swift QuotaRing.swift UsageWidget.swift Tests/widget-preview/main.swift -o build/widget-tests
 build/widget-tests
 bash Tests/switching/run.sh
+# Optional on a Mac with a desktop session
+build/switch-tests --windows
 /usr/bin/python3 -I -m unittest discover -s Tests
 for test in Tests/*.js; do node "$test" || exit 1; done
 bash Tests/test_release.sh
