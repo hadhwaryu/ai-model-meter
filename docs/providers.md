@@ -16,7 +16,7 @@ For Claude Code and Grok Build, the helper looks for `claude` and `cursor-agent`
 
 - **Codex** — Sign in with the CLI bundled in ChatGPT or a supported [native CLI installation](../README.md#troubleshooting). Choose **Refresh**.
 - **Claude** — Use the status line below for Claude Code or connect the [Brave dashboard](../README.md#optional-brave-dashboard-support).
-- **Grok Build** — Connect the [Grok dashboard in Brave](../README.md#optional-brave-dashboard-support) for shared limits and Grok Build token counts. A Grok Build CLI plan alone cannot fill the ring.
+- **Grok Build** — Use [Cursor usage](../README.md#cursor-usage) for shared weekly limits or the [optional Brave extension](../README.md#optional-brave-dashboard-support) for limits and desktop token counts. A Grok Build CLI plan alone cannot fill the ring.
 
 ## Optional Claude Code limits
 

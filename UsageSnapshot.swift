@@ -315,7 +315,7 @@ struct ActivityHistory {
                     }
                 }
                 // Shared Grok pool movement alone cannot identify Cursor activity.
-                if tokenIncrease || (quotaIncrease && reading.cursorTokens == nil) {
+                if tokenIncrease || (name != "Cursor" && quotaIncrease && reading.cursorTokens == nil) {
                     let observed = reading.observedAt.map(Date.init(timeIntervalSince1970:)) ?? now
                     latest = max(latest ?? .distantPast, min(now, observed))
                 }

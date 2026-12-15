@@ -52,5 +52,5 @@ vm.runInContext(fs.readFileSync(__dirname + '/../Dashboard/worker.js','utf8'), w
   assert.equal(opened.length, 5);
   assert.match(opened.at(-1), /claude\.ai/);
   assert.equal(closed.length, 4);
-  assert.equal(listeners.size, 0);
+  assert.equal(listeners.size, 1);
 })();

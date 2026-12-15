@@ -61,6 +61,15 @@ Start with one signed-in provider. You can use the menu bar without installing t
 
 The Grok Build ring shows a shared allowance. You cannot infer a personal Grok Build quota from the Grok Build token count. See [provider setup and limitations](docs/providers.md) for supported CLI locations and account matching.
 
+### Cursor usage
+
+Select **Grok Build** in the menu, then **Cursor usage…**. No other provider needs to be connected.
+
+- **View dashboard in Brave** opens Cursor’s usage page with your browser session. Cursor may redirect to Grok. Viewing the dashboard requires no extension and does not send a reading back to the app.
+- **Cursor sign-in for weekly limits…** opens a separate in-app session. Use email for the shared weekly ring. Google opens Brave for viewing only. After a successful reading, you can close the window. AI Model Meter checks every five minutes while running. Reopen Cursor sign-in after restarting the app to resume. Choose **Disconnect** to clear this in-app session.
+
+The in-app reader expects the shared weekly meter and UTC reset. It cannot show legacy monthly pools. A fresh in-app reading replaces the extension’s Cursor row, including its plan and token totals, so the app never combines accounts. When the reading expires or you disconnect, the next refresh can use the optional extension again.
+
 ### Optional Brave dashboard support
 
 <details>
@@ -74,7 +83,7 @@ For dashboard plans and limits, quit the installed app. Run the following in Ter
 
 In Brave, visit `brave://extensions`, enable developer mode, choose **Load unpacked**, and select the printed folder. Sign in to the Claude and Grok accounts you want to track. Launch the installed app. For an existing setup, quit the previous app, update any login item and Claude status line paths to use the new name, run the same command with `--update` after `install` to replace the old system Python launcher, then reload the extension in Brave.
 
-The extension opens temporary background dashboard tabs every five minutes. It sends plan labels, usage percentages, reset times and product totals to the local native host. It uses your signed-in browser sessions. Dashboard accounts may differ from CLI accounts. The updated extension checks your selection before opening dashboard tabs and retries failed reports every five minutes. Existing users must run the installer with `--update` and reload the extension in Brave. Older copies can still open tabs for disabled providers. Remove the extension to stop polling. To remove the bridge, remove only its `local.ai_usage.grok.json` registration under Brave’s NativeMessagingHosts folder, `~/.local/bin/ai-usage-grok`, and the Bridge and Grok Extension folders under `~/Library/Application Support/AI Usage`.
+The extension opens temporary background dashboard tabs every five minutes. It sends plan labels, usage percentages, reset times and product totals to the local native host. It uses your signed-in browser sessions. Dashboard accounts may differ from CLI accounts. The updated extension checks your selection before opening dashboard tabs and retries failed reports every five minutes. Existing users must run the installer with `--update` and reload the extension in Brave. Older copies can still open tabs for disabled providers. Click the extension for an immediate retry. An unavailable terminal report no longer blocks desktop usage. Remove the extension to stop polling. To remove the bridge, remove only its `local.ai_usage.grok.json` registration under Brave’s NativeMessagingHosts folder, `~/.local/bin/ai-usage-grok`, and the Bridge and Grok Extension folders under `~/Library/Application Support/AI Usage`.
 
 </details>
 

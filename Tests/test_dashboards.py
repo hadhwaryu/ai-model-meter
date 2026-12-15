@@ -28,6 +28,12 @@ class DashboardTests(unittest.TestCase):
         for month in ([], "2026-12"):
             self.assertIsNone(parse(dict(cursor, month=month), now)["tokenMonth"])
 
+    def test_cursor_without_terminal(self):
+        report = helper["grok_reading"](dict(cursor, build=None), now)
+        self.assertIsNone(report["buildTokens"])
+        self.assertEqual(report["cursorTokens"], 0)
+        self.assertEqual(report["quotas"][0]["usedPercent"], 47)
+
     def test_claude_independent_reset(self):
         parse = helper["claude_dashboard"]
         self.assertEqual(len(parse(claude, now)["quotas"]), 2)

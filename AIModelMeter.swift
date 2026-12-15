@@ -44,6 +44,34 @@ final class UsageStore: ObservableObject {
     var readings: [ProviderReading] { usage.readings(at: now) }
     var focus: ProviderReading? { usage.focus(at: now) }
 
+    private var activeConnection: CursorConnection?
+    var cursorConnection: CursorConnection {
+        if let activeConnection { return activeConnection }
+        let connection = CursorConnection { [weak self] in self?.receiveCursor($0) }
+        activeConnection = connection
+        return connection
+    }
+    private var nativeCursor: ProviderReading?
+
+    func receiveCursor(_ reading: ProviderReading?) {
+        guard enabled.contains("Cursor"), !needsSetup else { return }
+        guard reading != nil || nativeCursor != nil else { return }
+        nativeCursor = reading
+        now = Date()
+        usage = usage.current(at: now)
+        var rows = (usage.providers ?? []).filter { $0.name != "Cursor" }
+        if let reading {
+            seen.insert("Cursor")
+            rows.append(reading)
+            if usage.lastSuccess == nil { usage.lastSuccess = now }
+        }
+        usage.providers = rows
+        usage.monthly?.cursor = nil
+        scheduleExpiry()
+        publish()
+        if reading == nil, defaults != nil { Task { await refresh() } }
+    }
+
     var setupHint: String? {
         guard !refreshing, !syncFailed, focus?.primary == nil else { return nil }
         if enabled.isEmpty { return nil }
@@ -51,7 +79,7 @@ final class UsageStore: ObservableObject {
             return "Retry with Refresh. If usage stays unavailable, reconnect this provider."
         }
         switch focus?.name {
-        case "Cursor": return "Connect the Grok dashboard in Brave to see its shared allowance here."
+        case "Cursor": return "Choose Cursor usage for shared Grok limits. Google opens Brave for viewing only."
         case "Claude": return "Connect the Claude Code status line or the Claude dashboard in Brave to see limits."
         case "Codex": return "Check your Codex CLI sign-in, then choose Refresh. Some plans omit limits."
         default: return "Sign in to a supported provider, then choose Refresh. Select a provider for setup tips."
@@ -78,6 +106,11 @@ final class UsageStore: ObservableObject {
         now = Date()
         enabled = names
         needsSetup = false
+        if !chosen.contains("Cursor") {
+            nativeCursor = nil
+            activeConnection?.pause()
+            activeConnection = nil
+        }
         seen.formIntersection(chosen)
         activity = ActivityHistory()
         if let pin, !names.contains(pin) {
@@ -137,7 +170,13 @@ final class UsageStore: ObservableObject {
         usage = UsageSnapshot.refresh(quotas: codex?.quotas, buckets: codex?.buckets,
                                       planType: codex?.planType, at: now)
         usage.enabledProviders = enabled
-        usage.attach((result?.providers ?? []).filter { enabled.contains($0.name) }, at: now)
+        var detected = result?.providers ?? []
+        if let nativeCursor, let stamp = nativeCursor.observedAt,
+           (0..<600).contains(now.timeIntervalSince1970 - stamp) {
+            detected.removeAll { $0.name == "Cursor" }
+            detected.append(nativeCursor)
+        }
+        usage.attach(detected.filter { enabled.contains($0.name) }, at: now)
         seen.formUnion(readings.filter { $0.primary != nil }.map(\.name))
         let month = UsageSnapshot.monthKey(now)
         var totals = report.flatMap { $0.month == month ? $0 : nil } ?? MonthlyUsage(month: month)
@@ -338,6 +377,12 @@ struct UsageDetail: View {
                     choice(nil)
                     ForEach(store.enabled, id: \.self) { choice($0) }
                     Divider()
+                }
+                if store.pin == "Cursor" || store.focus?.name == "Cursor" {
+                    Menu("Cursor usage…") {
+                        Button("View dashboard in Brave") { store.cursorConnection.openBrowser() }
+                        Button("Cursor sign-in for weekly limits…") { store.cursorConnection.show() }
+                    }
                 }
                 action(store.refreshing ? "Refreshing…" : "Refresh", "arrow.clockwise", "r") {
                     Task { await store.refresh() }
