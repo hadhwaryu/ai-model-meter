@@ -39,10 +39,30 @@ final class UsageStore: ObservableObject {
     var readings: [ProviderReading] { usage.readings(at: now) }
     var focus: ProviderReading? { usage.focus(at: now) }
 
+    lazy var cursorConnection = CursorConnection { [weak self] in self?.receiveCursor($0) }
+    private var nativeCursor: ProviderReading?
+
+    func receiveCursor(_ reading: ProviderReading?) {
+        guard reading != nil || nativeCursor != nil else { return }
+        nativeCursor = reading
+        now = Date()
+        usage = usage.current(at: now)
+        var rows = (usage.providers ?? []).filter { $0.name != "Cursor" }
+        if let reading {
+            rows.append(reading)
+            if usage.lastSuccess == nil { usage.lastSuccess = now }
+        }
+        usage.providers = rows
+        usage.monthly?.cursor = nil
+        scheduleExpiry()
+        publish()
+        if reading == nil, defaults != nil { Task { await refresh() } }
+    }
+
     var setupHint: String? {
         guard !refreshing, !syncFailed, focus?.primary == nil else { return nil }
         switch focus?.name {
-        case "Cursor": return "Connect the Grok dashboard in Brave to see its shared allowance here."
+        case "Cursor": return "Choose Cursor usage for shared Grok limits. Google opens Brave for viewing only."
         case "Claude": return "Connect the Claude Code status line or the Claude dashboard in Brave to see limits."
         case "Codex": return "Check your Codex CLI sign-in, then choose Refresh. Some plans omit limits."
         default: return "Sign in to a supported provider, then choose Refresh. Select a provider for setup tips."
@@ -89,7 +109,13 @@ final class UsageStore: ObservableObject {
 
         usage = UsageSnapshot.refresh(quotas: result?.quotas, buckets: result?.buckets,
                                       planType: result?.planType, at: now)
-        usage.attach(result?.providers ?? [], at: now)
+        var detected = result?.providers ?? []
+        if let nativeCursor, let stamp = nativeCursor.observedAt,
+           (0..<600).contains(now.timeIntervalSince1970 - stamp) {
+            detected.removeAll { $0.name == "Cursor" }
+            detected.append(nativeCursor)
+        }
+        usage.attach(detected, at: now)
         let month = UsageSnapshot.monthKey(now)
         var totals = report.flatMap { $0.month == month ? $0 : nil } ?? MonthlyUsage(month: month)
         totals.cursor = readings.first { $0.name == "Cursor" && $0.tokenMonth == month }?.cursorTokens
@@ -267,6 +293,12 @@ struct UsageDetail: View {
                 choice(nil)
                 ForEach(["Codex", "Claude", "Cursor"], id: \.self) { choice($0) }
                 Divider()
+                if store.pin == "Cursor" || store.focus?.name == "Cursor" {
+                    Menu("Cursor usage…") {
+                        Button("View dashboard in Brave") { store.cursorConnection.openBrowser() }
+                        Button("Cursor sign-in for weekly limits…") { store.cursorConnection.show() }
+                    }
+                }
                 action(store.refreshing ? "Refreshing…" : "Refresh", "arrow.clockwise", "r") {
                     Task { await store.refresh() }
                 }.disabled(store.refreshing)

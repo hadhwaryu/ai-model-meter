@@ -210,6 +210,8 @@ def grok_reading(data, now):
     if type(stamp) not in (int, float) or not now - 600 < stamp <= now:
         return None
     for key, maximum in (("cursor", 2**53-1), ("build", 2**53-1), ("used", 100)):
+        if key == "build" and key in data and data[key] is None:
+            continue
         if type(data.get(key)) is not int or not 0 <= data[key] <= maximum:
             return None
     try:

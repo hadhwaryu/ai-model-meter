@@ -33,19 +33,21 @@ async function refresh() {
   try {
     const [a,b] = await Promise.allSettled([read('cursor'), read('grok-build')]);
     const x = a.value, y = b.value;
-    const sample = x && y && !x.missing && !y.missing && x.reset === y.reset && x.used === y.used
-      ? {used:x.used, reset:x.reset, cursor:x.tokens, build:y.tokens, month:x.month ?? null, plan:x.plan ?? null} : {};
+    // The desktop report owns the displayed quota. Never mix in a different window.
+    const matching = y && !y.missing && x?.reset === y.reset && x?.used === y.used;
+    const sample = x && !x.missing
+      ? {used:x.used, reset:x.reset, cursor:x.tokens, build:matching ? y.tokens : null,
+         month:x.month ?? null, plan:x.plan ?? null} : {};
     const result = await chrome.runtime.sendNativeMessage(host, sample);
     await chrome.action.setBadgeText({text: result.ok ? '' : '!'});
     const status = result.ok ? 'Updated ' + new Date().toLocaleTimeString() :
-      (x?.missing ? 'Grok Build desktop: ' + x.missing : y?.missing ? 'Grok Build terminal: ' + y.missing : 'Reports inconsistent');
-    grokStatus = 'Grok: ' + status;
+      (x?.missing ? 'Grok Build desktop: ' + x.missing : x ? 'Report rejected' : 'Desktop unavailable');
+    grokStatus = 'Grok: ' + status + (result.ok ? '' : ' · Retrying every 5 minutes');
     await showStatus();
-    if (!result.ok) await chrome.alarms.clear('usage');
   } catch (error) {
     const status = /not found/i.test(error.message) ? 'Host not registered' :
       /forbidden/i.test(error.message) ? 'Host permission denied' : 'Local helper disconnected';
-    grokStatus = 'Grok: ' + status;
+    grokStatus = 'Grok: ' + status + ' · Retrying every 5 minutes';
     await showStatus();
     await chrome.action.setBadgeText({text:'!'});
   } finally { busy = false; }
