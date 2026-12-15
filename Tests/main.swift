@@ -224,3 +224,8 @@ recoveredLogs.observe([increased], at: boundary, monthly: oldLogs)
 precondition(recoveredLogs.latest["Codex"] == boundary, "Recovered older logs must not mask a fresh increase")
 precondition(ProviderReading(name: "Cursor", cursorTokens: 15, cliPlan: "Pro").displayName == "Grok Build")
 precondition(ProviderReading(name: "Cursor", plan: "Super", cursorTokens: 15, cliPlan: "Pro").displayName == "Grok Build (Super)")
+
+precondition(widgetAge(now.addingTimeInterval(-59), at: now) == "just now")
+precondition(widgetAge(now.addingTimeInterval(-119), at: now) == "1m ago")
+precondition(widgetAge(now.addingTimeInterval(-3739), at: now) == "1h 2m ago")
+precondition(widgetReset(now) == "Resets on " + now.formatted(.dateTime.month(.abbreviated).day().hour().minute()))

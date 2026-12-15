@@ -393,3 +393,14 @@ extension UsageSnapshot {
         }
     }
 }
+
+func widgetAge(_ timestamp: Date, at now: Date) -> String {
+    let minutes = Int(max(0, now.timeIntervalSince(timestamp)) / 60)
+    if minutes == 0 { return "just now" }
+    if minutes < 60 { return "\(minutes)m ago" }
+    return "\(minutes / 60)h \(minutes % 60)m ago"
+}
+
+func widgetReset(_ timestamp: Date) -> String {
+    "Resets on " + timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+}
