@@ -3,6 +3,23 @@ import SwiftUI
 import WidgetKit
 
 enum UsageReader {
+    static func perform(_ arguments: [String]) async -> Bool {
+        await Task.detached {
+            guard let helper = Bundle.main.url(forAuxiliaryExecutable: "MeterHelper") else { return false }
+            let task = Process()
+            task.executableURL = helper
+            task.arguments = arguments
+            task.standardInput = FileHandle.nullDevice
+            task.standardOutput = FileHandle.nullDevice
+            task.standardError = FileHandle.nullDevice
+            do {
+                try task.run()
+                task.waitUntilExit()
+                return task.terminationStatus == 0
+            } catch { return false }
+        }.value
+    }
+
     static func read<T: Decodable>(_ name: String) -> T? {
         guard let helper = Bundle.main.url(forAuxiliaryExecutable: "MeterHelper") else { return nil }
         let process = Process()
@@ -48,9 +65,14 @@ final class UsageStore: ObservableObject {
     var cursorConnection: CursorConnection {
         if let activeConnection { return activeConnection }
         let connection = CursorConnection { [weak self] in self?.receiveCursor($0) }
+        connection.onSessionEnd = { [weak self] in
+            self?.defaults?.removeObject(forKey: "resumeCursorUsage")
+            self?.cursorNeedsSignIn = true
+        }
         activeConnection = connection
         return connection
     }
+    @Published private var cursorNeedsSignIn = false
     private var nativeCursor: ProviderReading?
 
     func receiveCursor(_ reading: ProviderReading?) {
@@ -61,6 +83,8 @@ final class UsageStore: ObservableObject {
         usage = usage.current(at: now)
         var rows = (usage.providers ?? []).filter { $0.name != "Cursor" }
         if let reading {
+            cursorNeedsSignIn = false
+            defaults?.set(true, forKey: "resumeCursorUsage")
             seen.insert("Cursor")
             rows.append(reading)
             if usage.lastSuccess == nil { usage.lastSuccess = now }
@@ -70,6 +94,40 @@ final class UsageStore: ObservableObject {
         scheduleExpiry()
         publish()
         if reading == nil, defaults != nil { Task { await refresh() } }
+    }
+
+    @Published private(set) var signingIn: String?
+    @Published private(set) var loginFailure: String?
+
+    func signIn(_ name: String) async {
+        guard enabled.contains(name), ["Claude", "Codex"].contains(name), signingIn == nil else { return }
+        signingIn = name
+        loginFailure = nil
+        let ok = await UsageReader.perform(["check-usage", "--sign-in", name])
+        signingIn = nil
+        guard enabled.contains(name) else { return }
+        if !ok { loginFailure = name }
+        await refresh()
+    }
+
+    private var issues: [String: ConnectionIssue] = [:]
+
+    var missingConnections: [String] {
+        guard !needsSetup else { return [] }
+        return enabled.filter { connection($0) != .connected }
+    }
+
+    func connection(_ name: String) -> ConnectionState {
+        if readings.first(where: { $0.name == name })?.primary != nil { return .connected }
+        if refreshing { return .checking }
+        if name == "Cursor" && cursorNeedsSignIn { return .signedOut }
+        switch issues[name] {
+        case .signedOut: return .signedOut
+        case .noLimits: return .noLimits
+        case .retry: return .retry
+        case .dashboard: return .dashboard
+        default: return seen.contains(name) ? .stale : .setup
+        }
     }
 
     var setupHint: String? {
@@ -107,10 +165,14 @@ final class UsageStore: ObservableObject {
         enabled = names
         needsSetup = false
         if !chosen.contains("Cursor") {
+            defaults?.removeObject(forKey: "resumeCursorUsage")
+            cursorNeedsSignIn = false
             nativeCursor = nil
             activeConnection?.pause()
             activeConnection = nil
         }
+        loginFailure = nil
+        issues = [:]
         seen.formIntersection(chosen)
         activity = ActivityHistory()
         if let pin, !names.contains(pin) {
@@ -142,6 +204,9 @@ final class UsageStore: ObservableObject {
         usage.enabledProviders = enabled
         publish()
         Task {
+            if enabled.contains("Cursor"), defaults?.bool(forKey: "resumeCursorUsage") == true {
+                cursorConnection.resume()
+            }
             while !Task.isCancelled {
                 await refresh()
                 try? await Task.sleep(for: .seconds(120))
@@ -166,6 +231,7 @@ final class UsageStore: ObservableObject {
         NSLog("AI Model Meter refresh completed: quotas=%d tokens=%d", result?.quotas != nil ? 1 : 0, result?.buckets != nil ? 1 : 0)
         now = Date()
 
+        issues = result?.issues ?? (result == nil ? Dictionary(uniqueKeysWithValues: enabled.map { ($0, .retry) }) : [:])
         let codex = enabled.contains("Codex") ? result : nil
         usage = UsageSnapshot.refresh(quotas: codex?.quotas, buckets: codex?.buckets,
                                       planType: codex?.planType, at: now)
@@ -177,6 +243,7 @@ final class UsageStore: ObservableObject {
             detected.append(nativeCursor)
         }
         usage.attach(detected.filter { enabled.contains($0.name) }, at: now)
+        if let loginFailure, connection(loginFailure) == .connected { self.loginFailure = nil }
         seen.formUnion(readings.filter { $0.primary != nil }.map(\.name))
         let month = UsageSnapshot.monthKey(now)
         var totals = report.flatMap { $0.month == month ? $0 : nil } ?? MonthlyUsage(month: month)
@@ -261,6 +328,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !popover.isShown { toggleDetail() }
+        return false
+    }
+
     private func updateButton() {
         guard let button = item.button else { return }
         let focus = store.focus
@@ -314,6 +386,7 @@ struct UsageDetail: View {
     @ObservedObject var store: UsageStore
     @State private var settings = false
     @State private var editingProviders = false
+    @State private var connecting: String?
     @AppStorage("showRecentUsage") private var showRecent = true
 
     private var version: String {
@@ -324,8 +397,10 @@ struct UsageDetail: View {
     }
 
     var body: some View {
-        if store.needsSetup || editingProviders {
-            ProviderChooser(store: store) {
+        if let connecting, store.enabled.contains(connecting) {
+            ConnectionDetail(store: store, name: connecting) { self.connecting = nil }
+        } else if store.needsSetup || editingProviders {
+            ProviderChooser(store: store, connect: { connecting = $0 }) {
                 editingProviders = false
                 settings = false
             }
@@ -359,11 +434,18 @@ struct UsageDetail: View {
                     else { Text("No recent usage detected") }
                 }.foregroundStyle(.secondary).font(.caption)
             }
-            if let hint = store.setupHint, !settings {
-                Text(hint).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Link(store.seen.contains(current.name) ? "Reconnect provider" : "Set up provider", destination: URL(string: "https://github.com/hadhwaryu/ai-model-meter/blob/main/docs/providers.md")!)
-                    .font(.caption).foregroundStyle(Color.accentColor).underline()
+            if !settings {
+                ForEach(store.missingConnections, id: \.self) { name in
+                    Button { connecting = name } label: {
+                        HStack {
+                            Text(name == "Cursor" ? "Grok Build" : name)
+                            Spacer()
+                            Text(store.connection(name).rawValue).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right")
+                        }.font(.caption).contentShape(Rectangle())
+                            .help(name == current.name ? store.setupHint ?? "Manage connection" : "Manage connection")
+                    }
+                }
             }
             Divider()
             if settings {

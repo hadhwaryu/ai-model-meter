@@ -68,6 +68,48 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(providers, [{"name": "Claude", "quotas": []},
                                      {"name": "Cursor", "plan": "Pro", "quotas": []}])
 
+    def test_connection_issues_do_not_expose_account_or_guess_expiry(self):
+        for response, reason in [
+            (subprocess.CalledProcessError(1, "claude", '{"loggedIn":false,"email":"private"}'), "signedOut"),
+            (subprocess.TimeoutExpired("claude", 5), "retry"),
+            (subprocess.CompletedProcess([], 0, '{"loggedIn":true,"email":"private"}'), "setup"),
+        ]:
+            issues = {}
+            with patch.dict(helper["discover"].__globals__, {"find_agent": lambda name: Path("/mock"),
+                                                            "load_limits": lambda *args: (None, [])}), \
+                    patch("subprocess.run", side_effect=[response]):
+                rows = helper["discover"](False, ["Claude"], issues)
+            self.assertEqual(issues, {"Claude": reason})
+            self.assertNotIn("private", json.dumps(rows))
+
+    def test_sign_in_is_explicit_selected_and_bounded(self):
+        login = helper["sign_in"]
+        with patch.dict(login.__globals__, {"find_agent": lambda name: Path("/mock/claude"),
+                                           "find_codex": lambda: Path("/mock/codex")}), \
+                patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.assertFalse(login("Claude", ["Codex"]))
+            self.assertFalse(login("Cursor", ["Cursor"]))
+            run.assert_not_called()
+            self.assertTrue(login("Claude", ["Claude"]))
+            self.assertEqual(run.call_args.args[0], [Path("/mock/claude"), "auth", "login"])
+            self.assertEqual(run.call_args.kwargs["stdout"], subprocess.DEVNULL)
+            self.assertTrue(login("Codex", ["Codex"]))
+            self.assertEqual(run.call_args.args[0], [Path("/mock/codex"), "login"])
+            self.assertLessEqual(run.call_args.kwargs["timeout"], 180)
+            run.side_effect = subprocess.TimeoutExpired("codex", 180)
+            self.assertFalse(login("Codex", ["Codex"]))
+
+    def test_codex_requires_positive_sign_out_evidence(self):
+        with patch("subprocess.run") as run:
+            for code, message, expected in [(1, b"Not logged in", "signedOut"),
+                                            (1, b"failed", "retry"), (0, b"Logged in", "retry")]:
+                run.return_value = subprocess.CompletedProcess([], code, stderr=message)
+                self.assertEqual(helper["codex_issue"](Path("/mock"), {}), expected)
+            run.reset_mock()
+            self.assertEqual(helper["codex_issue"](None, {}), "setup")
+            self.assertEqual(helper["codex_issue"](Path("/mock"), {"quotas": []}), "noLimits")
+            run.assert_not_called()
+
     def test_plans(self):
         self.assertEqual(helper["agent_plan"]("Claude", {"loggedIn": True, "subscriptionType": "max"}), "Max")
         self.assertIsNone(helper["agent_plan"]("Claude", {"loggedIn": False, "subscriptionType": "pro"}))

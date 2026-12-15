@@ -51,6 +51,10 @@ On first launch, confirm which tools to check. AI Model Meter suggests tools fou
 
 Open **Settings → Providers** to change the list or check for new tools. Turn every provider off to pause. One selection gets a single large ring. Two or three share the widget. **Automatic** and pinning appear with multiple selections. If a reading expires, the provider stays visible while the app retries.
 
+Select the tools you use. The meter checks existing connections first. Click a provider with missing limits in the menu or choose **Settings → Providers → Manage**. **Check connections** retries saved selections. A failed refresh alone does not mean your login expired.
+
+**Sign in** starts the selected provider’s CLI login. Complete it in your browser. For Claude limits, use the status line or choose **Connect Brave**. Confirm the local installation, then enable the unpacked extension in Brave as described below. Only the extension can send readings from your Brave session. **Update Brave integration** runs the bundled updater and requires reloading the extension.
+
 Start with one signed-in provider. You can use the menu bar without installing the Brave extension. A plan name alone tells you nothing about the remaining allowance.
 
 | Provider | Where the ring comes from | What the monthly total covers |
@@ -66,7 +70,7 @@ The Grok Build ring shows a shared allowance. You cannot infer a personal Grok B
 Select **Grok Build** in the menu, then **Cursor usage…**. No other provider needs to be connected.
 
 - **View dashboard in Brave** opens Cursor’s usage page with your browser session. Cursor may redirect to Grok. Viewing the dashboard requires no extension and does not send a reading back to the app.
-- **Cursor sign-in for weekly limits…** opens a separate in-app session. Use email for the shared weekly ring. Google opens Brave for viewing only. After a successful reading, you can close the window. AI Model Meter checks every five minutes while running. Reopen Cursor sign-in after restarting the app to resume. Choose **Disconnect** to clear this in-app session.
+- **Cursor sign-in for weekly limits…** opens a separate in-app session. Use email for the shared weekly ring. Google opens Brave for viewing only. After a successful reading, you can close the window. AI Model Meter checks every five minutes while running. After a successful in-app reading, checks resume on launch while Grok Build stays enabled. Disabling it stops background checks. Reopen Cursor sign-in to resume after enabling it again. Choose **Disconnect** to clear this in-app session.
 
 The in-app reader expects the shared weekly meter and UTC reset. It cannot show legacy monthly pools. A fresh in-app reading replaces the extension’s Cursor row, including its plan and token totals, so the app never combines accounts. When the reading expires or you disconnect, the next refresh can use the optional extension again.
 
@@ -111,7 +115,7 @@ The extension opens temporary background dashboard tabs every five minutes. It s
 
 <img src="docs/images/architecture.svg" width="764" alt="Codex, Claude Code and Grok Build supply readings through CLI tools and optional integrations. The app combines these readings with monthly token counts from local logs, updates the menu bar and saves usage.json for the compact and expanded widgets.">
 
-The app starts the [CLI helper](check-usage.py) on launch, about every two minutes and when you click **Refresh**. It uses the CLI’s existing sign-in. The Codex plan comes from the quota response without a separate account lookup.
+The app starts the [CLI helper](check-usage.py) on launch, about every two minutes and when you click **Refresh**. It uses the CLI’s existing sign-in. The Codex plan comes from the quota response. If that response is missing, the helper checks CLI login status.
 
 The [snapshot](UsageSnapshot.swift) stores the plan type, allowance windows, daily counts, monthly totals, activity and refresh timestamps in `~/Library/Application Support/Codex Usage Monitor/usage.json`. The widget reads that file. The app restricts the folder and file to the current macOS user. It stores no sign-in credentials. The snapshot is unencrypted and visible to processes running as that user.
 
@@ -125,7 +129,7 @@ The [monthly counter](monthly.py) reads local usage logs. The app saves your sel
 
 | Symptom | What to try |
 | --- | --- |
-| Dotted ring or unavailable allowance | Check Codex sign-in, then click **Refresh**. Some accounts report no weekly window. |
+| Dash or unavailable allowance | Open the affected provider in the menu and check its connection. Some accounts report no weekly window. |
 | No plan label | Refresh and check that the CLI reports a supported plan. Older snapshots have no plan field. |
 | Widget lags behind the menu | Check the menu selection and make sure only one copy is running. Leave the app running while macOS schedules the redraw. |
 | CLI works only in Terminal | The app ignores shell PATH. Use the ChatGPT bundle or a native CLI at `/opt/homebrew/bin/codex` or `/usr/local/bin/codex`. Symlinks must stay under the same installation prefix. Custom Node version managers are unsupported. |

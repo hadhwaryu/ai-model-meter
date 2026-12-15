@@ -424,7 +424,9 @@ def enabled_providers(home=HOME, *, required=False):
     return []
 
 
-def discover(codex, enabled=("Claude", "Cursor")):
+def discover(codex, enabled=("Claude", "Cursor"), issues=None):
+    if issues is None:
+        issues = {}
     providers = [{"name": "Codex", "quotas": []}] if codex else []
     for name, binary, arguments in (
         ("Claude", "claude", ["auth", "status", "--json"]),
@@ -432,6 +434,7 @@ def discover(codex, enabled=("Claude", "Cursor")):
     ):
         if name not in enabled:
             continue
+        issues[name] = "setup"
         executable = find_agent(binary)
         if not executable and not any((root / (name + ".app")).is_dir()
                                       for root in (Path("/Applications"), HOME / "Applications")):
@@ -441,9 +444,22 @@ def discover(codex, enabled=("Claude", "Cursor")):
         if not executable:
             continue
         try:
-            reply = status(executable, arguments)
+            issues[name] = "retry"
+            try:
+                reply = status(executable, arguments)
+            except subprocess.CalledProcessError as error:
+                # Some versions exit nonzero even for a structured signed-out reply.
+                reply = json.loads(error.stdout or "{}")
+                if name == "Claude" and isinstance(reply, dict) and reply.get("loggedIn") is False:
+                    issues[name] = "signedOut"
+                continue
             if not isinstance(reply, dict):
                 continue
+            if name == "Claude" and reply.get("loggedIn") is False:
+                issues[name] = "signedOut"
+                continue
+            if name == "Cursor" or reply.get("loggedIn") is True:
+                issues[name] = "setup"
             if plan := agent_plan(name, reply):
                 entry["plan"] = plan
             if name == "Claude" and reply.get("loggedIn") is True:
@@ -455,7 +471,44 @@ def discover(codex, enabled=("Claude", "Cursor")):
     return providers
 
 
+def codex_issue(executable, result):
+    if not executable:
+        return "setup"
+    if "quotas" in result:
+        return "noLimits"
+    try:
+        status = subprocess.run(
+            [executable, "login", "status"], cwd=str(HOME), env=dict(cli_environment(), HOME=str(HOME)),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5,
+        )
+        if status.returncode == 1 and status.stderr.strip().lower() == b"not logged in":
+            return "signedOut"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "retry"
+
+
+def sign_in(name, enabled):
+    if name not in enabled or name not in ("Claude", "Codex"):
+        return False
+    executable = find_codex() if name == "Codex" else find_agent("claude")
+    if not executable:
+        return False
+    arguments = ["login"] if name == "Codex" else ["auth", "login"]
+    try:
+        return subprocess.run(
+            [executable, *arguments], cwd=str(HOME), env=dict(cli_environment(), HOME=str(HOME)),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=180,
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--sign-in"]:
+        ok = len(sys.argv) == 3 and sign_in(sys.argv[2], enabled_providers(required=True))
+        sys.exit(0 if ok else 1)
     enabled = enabled_providers(required="--selected" in sys.argv[1:] or "--claude-statusline" in sys.argv[1:])
     if sys.argv[1:] == ["--claude-statusline"]:
         if "Claude" not in enabled:
@@ -477,9 +530,19 @@ if __name__ == "__main__":
         result = read_usage(executable) if executable else {}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         result = {}
-    result["providers"] = discover(bool(executable), enabled)
+    issues = {}
+    if "Codex" in enabled and not result.get("quotas"):
+        issues["Codex"] = codex_issue(executable, result)
+    result["providers"] = discover(bool(executable), enabled, issues)
     if "Claude" in enabled:
         merge_dashboard(result["providers"], "Claude", read_dashboard(CLAUDE_DASHBOARD, claude_dashboard))
     if "Cursor" in enabled:
         merge_dashboard(result["providers"], "Cursor", read_dashboard(GROK, grok_reading))
+    for row in result["providers"]:
+        if row.get("quotas"):
+            issues.pop(row["name"], None)
+        elif row.get("dashboardUnavailable"):
+            issues[row["name"]] = "dashboard"
+    if issues:
+        result["issues"] = issues
     json.dump(result, sys.stdout)
