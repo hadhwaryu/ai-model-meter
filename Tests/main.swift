@@ -232,3 +232,7 @@ for used in [6, 7] {
                        at: boundary.addingTimeInterval(Double(used)))
 }
 precondition(sharedOnly.latest["Cursor"] == nil, "Shared Grok movement is not desktop activity")
+precondition(widgetAge(now.addingTimeInterval(-59), at: now) == "just now")
+precondition(widgetAge(now.addingTimeInterval(-119), at: now) == "1m ago")
+precondition(widgetAge(now.addingTimeInterval(-3739), at: now) == "1h 2m ago")
+precondition(widgetReset(now) == "Resets on " + now.formatted(.dateTime.month(.abbreviated).day().hour().minute()))

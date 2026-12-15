@@ -54,6 +54,8 @@ enum WidgetChecks {
             let active = OverviewMetrics(expanded: expanded, recent: true)
             let idle = OverviewMetrics(expanded: expanded, recent: false)
             precondition(active.ring > idle.ring && active.tokenSize > idle.tokenSize)
+            precondition(active.tokenSize == (expanded ? 19 : 17) && idle.tokenSize == (expanded ? 16 : 14))
+            precondition(active.tokenWeight == (expanded ? .semibold : .bold) && idle.tokenWeight == active.tokenWeight)
             precondition(active.inset == 0 && idle.inset > 0)
         }
         var labeled = showcase.usage
