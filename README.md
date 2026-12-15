@@ -96,19 +96,7 @@ The extension opens temporary background dashboard tabs every five minutes. It s
 
 ## Data and privacy
 
-```mermaid
-flowchart TD
-    CLI["Signed-in CLIs"] --> Helper["Quota helper"]
-    Brave["Optional Brave extension"] -.-> Host["Local native host"]
-    Host --> Helper
-    Status["Optional Claude status line"] -.-> Helper
-    Helper --> App["Menu bar app"]
-    Logs["Local logs"] --> Totals["Monthly counter"]
-    Totals --> App
-    App --> Menu["Menu and ring"]
-    App --> File["Local usage.json"]
-    File --> Widget["Read-only widget"]
-```
+<img src="docs/images/architecture.svg" width="764" alt="Codex, Claude Code and Grok Build supply readings through CLI tools and optional integrations. The app combines these readings with monthly token counts from local logs, updates the menu bar and saves usage.json for the compact and expanded widgets.">
 
 The app starts the [CLI helper](check-usage.py) on launch, about every two minutes and when you click **Refresh**. It uses the CLI’s existing sign-in. The Codex plan comes from the quota response without a separate account lookup.
 
