@@ -37,6 +37,15 @@ func isDashboard(_ url: URL?) -> Bool {
 
 let cursorUsage = URL(string: "https://cursor.com/dashboard?tab=usage")!
 
+// Navigation only. Quota extraction still requires the Grok usage page.
+// https://docs.grok.com/x-subscription/sign-in-domains
+func allowsCursorNavigation(_ url: URL) -> Bool {
+    guard url.scheme == "https", (url.port ?? 443) == 443,
+          url.user == nil, url.password == nil else { return false }
+    return ["grok.com", "accounts.x.ai", "accounts.spacexsi.com", "auth.grok.com",
+            "auth.grokusercontent.com", "auth.grokipedia.com"].contains(url.host ?? "")
+}
+
 func googleLogin(_ url: URL) -> Bool {
     url.scheme == "https" && url.host == "accounts.google.com" &&
         (url.port ?? 443) == 443
@@ -201,7 +210,7 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
         guard isDashboard(web.url) else {
             onSessionEnd?()
             stop()
-            status.stringValue = "Sign in here · Google opens Brave for viewing only"
+            status.stringValue = "Choose Login with email · Google opens Brave for viewing only"
             return
         }
         poll?.cancel()
@@ -240,12 +249,11 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
         if googleLogin(url) {
             onSessionEnd?()
             stop()
-            status.stringValue = "Google sign-in is browser only · No in-app sync"
+            status.stringValue = "Click Retry and choose Login with email for in-app sync"
             if window.isVisible { openBrowser() }
             return false
         }
-        guard url.scheme == "https", (url.port ?? 443) == 443,
-              ["grok.com", "accounts.x.ai"].contains(url.host ?? "") else {
+        guard allowsCursorNavigation(url) else {
             status.stringValue = "Unsupported sign-in · Try email or view in Brave"
             return false
         }

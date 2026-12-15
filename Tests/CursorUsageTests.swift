@@ -8,6 +8,17 @@ import WebKit
         precondition(!googleLogin(URL(string: "https://accounts.google.com.example.org/")!))
         precondition(!googleLogin(URL(string: "http://accounts.google.com/")!))
         precondition(cursorUsage.absoluteString == "https://cursor.com/dashboard?tab=usage")
+        for host in ["accounts.x.ai", "accounts.spacexsi.com", "auth.grok.com",
+                     "auth.grokusercontent.com", "auth.grokipedia.com", "grok.com"] {
+            let url = URL(string: "https://\(host)/")!
+            precondition(allowsCursorNavigation(url))
+            precondition(!isDashboard(url))
+        }
+        for address in ["http://auth.grokusercontent.com", "https://auth.grokusercontent.com:8443",
+                        "https://auth.grokusercontent.com.example.org", "https://other.grokusercontent.com",
+                        "https://user@auth.grokusercontent.com", "https://accounts.google.com"] {
+            precondition(!allowsCursorNavigation(URL(string: address)!))
+        }
         let connection = CursorConnection { _ in }
         precondition(connection.readyForSignIn)
         var resumed = 0
