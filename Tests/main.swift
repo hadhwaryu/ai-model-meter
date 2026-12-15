@@ -225,6 +225,13 @@ precondition(recoveredLogs.latest["Codex"] == boundary, "Recovered older logs mu
 precondition(ProviderReading(name: "Cursor", cursorTokens: 15, cliPlan: "Pro").displayName == "Grok Build")
 precondition(ProviderReading(name: "Cursor", plan: "Super", cursorTokens: 15, cliPlan: "Pro").displayName == "Grok Build (Super)")
 
+var sharedOnly = ActivityHistory()
+for used in [6, 7] {
+    let shared = Quota(usedPercent: used, windowDurationMins: 10080, resetsAt: nil, meter: "Grok shared")
+    sharedOnly.observe([ProviderReading(name: "Cursor", quotas: [shared], source: "WebKit")],
+                       at: boundary.addingTimeInterval(Double(used)))
+}
+precondition(sharedOnly.latest["Cursor"] == nil, "Shared Grok movement is not desktop activity")
 precondition(widgetAge(now.addingTimeInterval(-59), at: now) == "just now")
 precondition(widgetAge(now.addingTimeInterval(-119), at: now) == "1m ago")
 precondition(widgetAge(now.addingTimeInterval(-3739), at: now) == "1h 2m ago")

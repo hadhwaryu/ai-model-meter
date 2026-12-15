@@ -21,6 +21,13 @@ enum SwitchingChecks {
         precondition(empty.setupHint?.contains("Refresh") == true)
         empty.select("Cursor")
         precondition(empty.setupHint?.contains("Grok") == true)
+        let native = ProviderReading(name: "Cursor", quotas: [Quota(usedPercent: 6, windowDurationMins: 10080, resetsAt: nil, meter: "Grok shared")], observedAt: Date().timeIntervalSince1970, source: "WebKit")
+        empty.receiveCursor(native)
+        precondition(empty.focus?.primary?.remaining == 94)
+        precondition(UsageSnapshot.load(from: url).focus(at: Date())?.primary?.remaining == 94)
+        precondition(empty.usage.focus(at: Date().addingTimeInterval(601))?.primary == nil)
+        empty.receiveCursor(nil)
+        precondition(UsageSnapshot.load(from: url).focus(at: Date())?.primary == nil)
         let preview = ImageRenderer(content: UsageDetail(store: empty).background(Color.white)
             .environment(\.colorScheme, .light))
         preview.scale = 2

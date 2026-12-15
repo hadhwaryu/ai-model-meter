@@ -1,14 +1,21 @@
 const host = 'local.ai_usage.grok';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Only clean up tabs created by this worker that the user never selected.
+const backgroundTabs = new Set();
+chrome.tabs.onActivated.addListener(({tabId}) => backgroundTabs.delete(tabId));
 async function read(product) {
   const url = product === 'claude' ? 'https://claude.ai/new#settings/usage' : 'https://grok.com/dashboard/usage?filter=product&filterValues=' + product;
   const tab = await chrome.tabs.create({url, active:false});
+  if (!tab.active) backgroundTabs.add(tab.id);
   try {
     let previous, missing = 'sign-in or page';
     for (let i = 0; i < 20; i++) {
       await wait(1000);
       const current = await chrome.tabs.get(tab.id);
-      if (current.active) throw Error('Tab in use');
+      if (current.active || !backgroundTabs.has(tab.id)) {
+        backgroundTabs.delete(tab.id);
+        throw Error('Tab in use');
+      }
       if (current.status !== 'complete') continue;
       const data = await chrome.tabs.sendMessage(tab.id, {url}).catch(() => null);
       if (data?.missing) missing = data.missing;
@@ -18,7 +25,7 @@ async function read(product) {
     return {missing};
   } finally {
     const current = await chrome.tabs.get(tab.id).catch(() => null);
-    if (current && !current.active && await chrome.tabs.sendMessage(tab.id, {url}).then(() => true, () => false))
+    if (backgroundTabs.delete(tab.id) && current && !current.active)
       await chrome.tabs.remove(tab.id);
   }
 }
@@ -33,19 +40,21 @@ async function refresh() {
   try {
     const [a,b] = await Promise.allSettled([read('cursor'), read('grok-build')]);
     const x = a.value, y = b.value;
-    const sample = x && y && !x.missing && !y.missing && x.reset === y.reset && x.used === y.used
-      ? {used:x.used, reset:x.reset, cursor:x.tokens, build:y.tokens, month:x.month ?? null, plan:x.plan ?? null} : {};
+    // The desktop report owns the displayed quota. Never mix in a different window.
+    const matching = y && !y.missing && x?.reset === y.reset && x?.used === y.used;
+    const sample = x && !x.missing
+      ? {used:x.used, reset:x.reset, cursor:x.tokens, build:matching ? y.tokens : null,
+         month:x.month ?? null, plan:x.plan ?? null} : {};
     const result = await chrome.runtime.sendNativeMessage(host, sample);
     await chrome.action.setBadgeText({text: result.ok ? '' : '!'});
     const status = result.ok ? 'Updated ' + new Date().toLocaleTimeString() :
-      (x?.missing ? 'Grok Build desktop: ' + x.missing : y?.missing ? 'Grok Build terminal: ' + y.missing : 'Reports inconsistent');
-    grokStatus = 'Grok: ' + status;
+      (x?.missing ? 'Grok Build desktop: ' + x.missing : x ? 'Report rejected' : 'Desktop unavailable');
+    grokStatus = 'Grok: ' + status + (result.ok ? '' : ' · Retrying every 5 minutes');
     await showStatus();
-    if (!result.ok) await chrome.alarms.clear('usage');
   } catch (error) {
     const status = /not found/i.test(error.message) ? 'Host not registered' :
       /forbidden/i.test(error.message) ? 'Host permission denied' : 'Local helper disconnected';
-    grokStatus = 'Grok: ' + status;
+    grokStatus = 'Grok: ' + status + ' · Retrying every 5 minutes';
     await showStatus();
     await chrome.action.setBadgeText({text:'!'});
   } finally { busy = false; }
