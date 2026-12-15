@@ -123,6 +123,11 @@ final class CursorConnection: NSObject, WKNavigationDelegate, NSWindowDelegate {
         if !connected { stop() }
     }
 
+    func pause() {
+        window.orderOut(nil)
+        stop()
+    }
+
     private func stop() {
         poll?.cancel()
         web.stopLoading()

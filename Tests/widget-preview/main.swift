@@ -110,6 +110,19 @@ enum WidgetChecks {
         let empty = UsageEntry(date: now, usage: UsageSnapshot())
         precondition(empty.columns(for: .overview).isEmpty)
         try draw(empty, .overview, "empty")
+        for names in [[], ["Codex"], ["Claude", "Cursor"], ["Codex", "Claude", "Cursor"]] {
+            var chosen = showcase.usage
+            chosen.enabledProviders = names
+            chosen.pinnedName = "Codex"
+            let preview = UsageEntry(date: now, usage: chosen)
+            precondition(preview.overviewCards.map(\.name) == names, "One card per selected provider")
+            precondition(preview.recentCount == names.filter { $0 != "Claude" }.count)
+            if names == ["Codex"] {
+                precondition(preview.overviewCards.first?.quota?.title == "Weekly")
+            }
+            try draw(preview, .overview, "chosen-\(names.count)", narrow: true)
+            try draw(preview, .overview, "chosen-large-\(names.count)", dark: true, large: true)
+        }
         print("Widget checks passed")
     }
 

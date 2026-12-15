@@ -8,7 +8,7 @@ enum UsageReader {
         let process = Process()
         let output = Pipe()
         process.executableURL = helper
-        process.arguments = [name]
+        process.arguments = [name, "--selected"]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         do {
@@ -36,19 +36,32 @@ final class UsageStore: ObservableObject {
     private var expiry: Task<Void, Never>?
     private var activity = ActivityHistory()
     @Published private(set) var pin = UserDefaults.standard.string(forKey: "pinnedProvider")
+    @Published private(set) var enabled = ProviderChoices.names
+    @Published private(set) var needsSetup = false
+    private(set) var seen = Set<String>()
+    private var revision = 0
+
     var readings: [ProviderReading] { usage.readings(at: now) }
     var focus: ProviderReading? { usage.focus(at: now) }
 
-    lazy var cursorConnection = CursorConnection { [weak self] in self?.receiveCursor($0) }
+    private var activeConnection: CursorConnection?
+    var cursorConnection: CursorConnection {
+        if let activeConnection { return activeConnection }
+        let connection = CursorConnection { [weak self] in self?.receiveCursor($0) }
+        activeConnection = connection
+        return connection
+    }
     private var nativeCursor: ProviderReading?
 
     func receiveCursor(_ reading: ProviderReading?) {
+        guard enabled.contains("Cursor"), !needsSetup else { return }
         guard reading != nil || nativeCursor != nil else { return }
         nativeCursor = reading
         now = Date()
         usage = usage.current(at: now)
         var rows = (usage.providers ?? []).filter { $0.name != "Cursor" }
         if let reading {
+            seen.insert("Cursor")
             rows.append(reading)
             if usage.lastSuccess == nil { usage.lastSuccess = now }
         }
@@ -61,6 +74,10 @@ final class UsageStore: ObservableObject {
 
     var setupHint: String? {
         guard !refreshing, !syncFailed, focus?.primary == nil else { return nil }
+        if enabled.isEmpty { return nil }
+        if let name = focus?.name, seen.contains(name) {
+            return "Retry with Refresh. If usage stays unavailable, reconnect this provider."
+        }
         switch focus?.name {
         case "Cursor": return "Choose Cursor usage for shared Grok limits. Google opens Brave for viewing only."
         case "Claude": return "Connect the Claude Code status line or the Claude dashboard in Brave to see limits."
@@ -70,15 +87,44 @@ final class UsageStore: ObservableObject {
     }
 
     #if SWITCH_TEST
-    init(fixture: UsageSnapshot, url: URL, reload: @escaping () -> Void) {
+    init(fixture: UsageSnapshot, url: URL, onboarding: Bool = false, reload: @escaping () -> Void) {
         self.url = url
         self.reload = reload
         defaults = nil
         usage = fixture
+        needsSetup = onboarding
+        pin = fixture.pinnedName
+        enabled = fixture.enabledProviders ?? ProviderChoices.names
     }
     #endif
 
+    func applyProviders(_ chosen: Set<String>) throws {
+        let names = ProviderChoices.ordered(chosen)
+        try ProviderChoices(snapshotURL: url).save(names)
+        revision += 1
+        expiry?.cancel()
+        now = Date()
+        enabled = names
+        needsSetup = false
+        if !chosen.contains("Cursor") {
+            nativeCursor = nil
+            activeConnection?.pause()
+            activeConnection = nil
+        }
+        seen.formIntersection(chosen)
+        activity = ActivityHistory()
+        if let pin, !names.contains(pin) {
+            self.pin = nil
+            defaults?.removeObject(forKey: "pinnedProvider")
+        }
+        // Drop previous readings before any new helper response reaches the widget.
+        usage = UsageSnapshot(enabledProviders: names)
+        publish()
+        if defaults != nil && !refreshing { Task { await refresh() } }
+    }
+
     func select(_ name: String?) {
+        if let name, !enabled.contains(name) { return }
         now = Date()
         pin = name
         defaults?.set(name, forKey: "pinnedProvider")
@@ -86,7 +132,15 @@ final class UsageStore: ObservableObject {
     }
 
     init() {
-        usage.pinnedName = pin
+        let saved = ProviderChoices(snapshotURL: url).load()
+        enabled = saved ?? []
+        needsSetup = saved == nil
+        if let pin, saved != nil, !enabled.contains(pin) {
+            self.pin = nil
+            defaults?.removeObject(forKey: "pinnedProvider")
+        }
+        usage.enabledProviders = enabled
+        publish()
         Task {
             while !Task.isCancelled {
                 await refresh()
@@ -96,28 +150,38 @@ final class UsageStore: ObservableObject {
     }
 
     func refresh() async {
-        guard !refreshing else { return }
+        guard !refreshing, !needsSetup, !enabled.isEmpty else { return }
+        let started = revision
         refreshing = true
-        defer { refreshing = false }
+        defer {
+            refreshing = false
+            if revision != started { Task { await refresh() } }
+        }
         async let local = Task.detached(priority: .utility) { () -> MonthlyUsage? in
             return UsageReader.read("monthly")
         }.value
         let result: LiveUsage? = await Task.detached(priority: .utility) { UsageReader.read("check-usage") }.value
         let report = await local
+        guard started == revision else { return }
         NSLog("AI Model Meter refresh completed: quotas=%d tokens=%d", result?.quotas != nil ? 1 : 0, result?.buckets != nil ? 1 : 0)
         now = Date()
 
-        usage = UsageSnapshot.refresh(quotas: result?.quotas, buckets: result?.buckets,
-                                      planType: result?.planType, at: now)
+        let codex = enabled.contains("Codex") ? result : nil
+        usage = UsageSnapshot.refresh(quotas: codex?.quotas, buckets: codex?.buckets,
+                                      planType: codex?.planType, at: now)
+        usage.enabledProviders = enabled
         var detected = result?.providers ?? []
         if let nativeCursor, let stamp = nativeCursor.observedAt,
            (0..<600).contains(now.timeIntervalSince1970 - stamp) {
             detected.removeAll { $0.name == "Cursor" }
             detected.append(nativeCursor)
         }
-        usage.attach(detected, at: now)
+        usage.attach(detected.filter { enabled.contains($0.name) }, at: now)
+        seen.formUnion(readings.filter { $0.primary != nil }.map(\.name))
         let month = UsageSnapshot.monthKey(now)
         var totals = report.flatMap { $0.month == month ? $0 : nil } ?? MonthlyUsage(month: month)
+        if !enabled.contains("Codex") { totals.codex = nil; totals.codexLast = nil }
+        if !enabled.contains("Claude") { totals.claude = nil; totals.claudeLast = nil }
         totals.cursor = readings.first { $0.name == "Cursor" && $0.tokenMonth == month }?.cursorTokens
         usage.monthly = totals
         activity.observe(readings, at: now, monthly: totals)
@@ -143,6 +207,8 @@ final class UsageStore: ObservableObject {
     }
 
     private func publish() {
+        // Leave widget storage untouched until the provider picker has been confirmed.
+        guard !needsSetup else { return }
         usage.pinnedName = pin
         usage.selectedName = activity.selected(readings, pin: nil, at: now)?.name
         guard let url else { syncFailed = true; return }
@@ -189,6 +255,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: UsageDetail(store: store))
         updateButton()
+        if store.needsSetup { DispatchQueue.main.async { self.toggleDetail() } }
         observation = store.objectWillChange.sink { [weak self] in
             Task { @MainActor in self?.updateButton() }
         }
@@ -246,6 +313,7 @@ struct StatusMark: View {
 struct UsageDetail: View {
     @ObservedObject var store: UsageStore
     @State private var settings = false
+    @State private var editingProviders = false
     @AppStorage("showRecentUsage") private var showRecent = true
 
     private var version: String {
@@ -256,6 +324,17 @@ struct UsageDetail: View {
     }
 
     var body: some View {
+        if store.needsSetup || editingProviders {
+            ProviderChooser(store: store) {
+                editingProviders = false
+                settings = false
+            }
+        } else {
+            detail
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
         let current = store.focus ?? ProviderReading(name: "AI Model Meter")
         let last = store.usage.recentUse(current.name, at: store.now)
         VStack(alignment: .leading, spacing: 8) {
@@ -268,7 +347,10 @@ struct UsageDetail: View {
                         .help(quota.title + " · " + quota.resetText)
                 }
             }
-            if showRecent || current.primary == nil || store.syncFailed {
+            if store.enabled.isEmpty {
+                Text("Usage checks paused").foregroundStyle(.secondary)
+                Button("Choose providers…") { editingProviders = true }.buttonStyle(.link)
+            } else if showRecent || current.primary == nil || store.syncFailed {
                 HStack {
                     ActivityDot(last: last, unavailable: current.primary == nil || store.syncFailed)
                     if store.syncFailed { Text("Couldn’t update widgets") }
@@ -280,19 +362,24 @@ struct UsageDetail: View {
             if let hint = store.setupHint, !settings {
                 Text(hint).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Link("Provider setup", destination: URL(string: "https://github.com/hadhwaryu/ai-model-meter/blob/main/docs/providers.md")!)
+                Link(store.seen.contains(current.name) ? "Reconnect provider" : "Set up provider", destination: URL(string: "https://github.com/hadhwaryu/ai-model-meter/blob/main/docs/providers.md")!)
                     .font(.caption).foregroundStyle(Color.accentColor).underline()
             }
             Divider()
             if settings {
+                Button("Providers…") { editingProviders = true }.buttonStyle(.link)
                 Toggle("Show recent usage in menu", isOn: $showRecent)
-                Text("Green means recent usage within five minutes. Monthly totals use UTC. Codex includes local subagents. Claude Code excludes web chats. A dash means the count is unavailable.")
+                Text("Green means recent usage within five minutes. Monthly totals use UTC. A dash means the count is unavailable."
+                     + (store.enabled.contains("Codex") ? " Codex includes local subagents." : "")
+                     + (store.enabled.contains("Claude") ? " Claude Code excludes web chats." : ""))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button("Done") { settings = false }.keyboardShortcut(",", modifiers: .command)
             } else {
-                choice(nil)
-                ForEach(["Codex", "Claude", "Cursor"], id: \.self) { choice($0) }
-                Divider()
+                if store.enabled.count > 1 {
+                    choice(nil)
+                    ForEach(store.enabled, id: \.self) { choice($0) }
+                    Divider()
+                }
                 if store.pin == "Cursor" || store.focus?.name == "Cursor" {
                     Menu("Cursor usage…") {
                         Button("View dashboard in Brave") { store.cursorConnection.openBrowser() }
@@ -301,7 +388,7 @@ struct UsageDetail: View {
                 }
                 action(store.refreshing ? "Refreshing…" : "Refresh", "arrow.clockwise", "r") {
                     Task { await store.refresh() }
-                }.disabled(store.refreshing)
+                }.disabled(store.refreshing || store.enabled.isEmpty)
                 action("Settings…", "gearshape", ",") { settings = true }
                 action("Quit", "power", "q") { NSApp.terminate(nil) }
             }

@@ -16,7 +16,7 @@ for binary in "$app/Contents/Frameworks/"* "$mac/MeterHelper"; do
 done
 arch="$(uname -m)"
 swiftc -target "$arch-apple-macos14.0" -module-cache-path "$build_dir/modules" \
-    UsageSnapshot.swift QuotaRing.swift CursorUsage.swift AIModelMeter.swift -o "$mac/AIModelMeter"
+    UsageSnapshot.swift QuotaRing.swift ProviderChoices.swift CursorUsage.swift AIModelMeter.swift -o "$mac/AIModelMeter"
 widget="$app/Contents/PlugIns/AIModelMeterWidget.appex"
 mkdir -p "$widget/Contents/MacOS"
 cp Widget-Info.plist "$widget/Contents/Info.plist"

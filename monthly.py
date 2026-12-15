@@ -2,6 +2,8 @@
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import runpy
+import sys
 
 try:
     from compression import zstd
@@ -112,11 +114,13 @@ def claude_events(home, start, end):
     return events.values()
 
 
-def collect(home, now):
+def collect(home, now, enabled=("Codex", "Claude")):
     now = now.astimezone(timezone.utc)
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
     report = {"month": now.strftime("%Y-%m")}
     for name, read in [("codex", codex_events), ("claude", claude_events)]:
+        if name.capitalize() not in enabled:
+            continue
         try:
             amount = latest = 0
             for stamp, count in read(home, start, now.timestamp()):
@@ -132,4 +136,8 @@ def collect(home, now):
 
 
 if __name__ == "__main__":
-    print(json.dumps(collect(Path.home(), datetime.now(timezone.utc))))
+    helper = runpy.run_path(str(Path(__file__).with_name("check-usage.py")))
+    required = "--selected" in sys.argv[1:]
+    home = helper["HOME"] if required else Path.home()
+    enabled = helper["enabled_providers"](home, required=required)
+    print(json.dumps(collect(home, datetime.now(timezone.utc), enabled)))

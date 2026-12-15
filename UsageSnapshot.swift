@@ -53,6 +53,13 @@ struct UsageSnapshot: Codable {
     var pinnedName: String?
     var lastActivity: [String: Date]?
     var monthly: MonthlyUsage?
+    var enabledProviders: [String]? = nil
+
+    private static let knownProviders = ["Codex", "Claude", "Cursor"]
+
+    private var selectedProviders: [String]? {
+        enabledProviders.map { names in Self.knownProviders.filter(names.contains) }
+    }
 
     func recentUse(_ name: String, at date: Date) -> Date? {
         guard let last = lastActivity?[name], (0..<300).contains(date.timeIntervalSince(last)),
@@ -62,7 +69,7 @@ struct UsageSnapshot: Codable {
 
     func focus(at date: Date) -> ProviderReading? {
         let rows = readings(at: date)
-        if let pinnedName, ["Codex", "Claude", "Cursor"].contains(pinnedName) {
+        if let pinnedName, (selectedProviders ?? Self.knownProviders).contains(pinnedName) {
             return rows.first { $0.name == pinnedName } ?? ProviderReading(name: pinnedName)
         }
         let selected = rows.first { $0.name == selectedName }
@@ -126,10 +133,38 @@ struct UsageSnapshot: Codable {
     }
 
     func current(at now: Date) -> Self {
+        let result = filteredBySelection()
         guard let lastSuccess, lastSuccess <= now, !isStale(since: lastSuccess, at: now),
-              (quotas.isEmpty && planType == nil) || quotaRefresh == lastSuccess,
-              buckets.isEmpty || tokenRefresh == lastSuccess else { return Self(pinnedName: pinnedName) }
-        return self
+              (result.quotas.isEmpty && result.planType == nil) || result.quotaRefresh == lastSuccess,
+              result.buckets.isEmpty || result.tokenRefresh == lastSuccess else {
+            return Self(pinnedName: result.pinnedName, enabledProviders: result.enabledProviders)
+        }
+        return result
+    }
+
+    private func filteredBySelection() -> Self {
+        guard let names = selectedProviders else { return self }
+        var result = self
+        result.enabledProviders = names
+        result.providers = providers?.filter { names.contains($0.name) }
+        result.pinnedName = pinnedName.flatMap { names.contains($0) ? $0 : nil }
+        result.selectedName = selectedName.flatMap { names.contains($0) ? $0 : nil }
+        result.lastActivity = lastActivity?.filter { names.contains($0.key) }
+        if !names.contains("Codex") {
+            result.quotas = []
+            result.buckets = []
+            result.quotaRefresh = nil
+            result.tokenRefresh = nil
+            result.planType = nil
+            result.monthly?.codex = nil
+            result.monthly?.codexLast = nil
+        }
+        if !names.contains("Claude") {
+            result.monthly?.claude = nil
+            result.monthly?.claudeLast = nil
+        }
+        if !names.contains("Cursor") { result.monthly?.cursor = nil }
+        return result
     }
 
     static func load(from url: URL? = cacheURL, at now: Date = Date()) -> Self {
@@ -223,9 +258,14 @@ struct ProviderReading: Codable {
 
 extension UsageSnapshot {
     func readings(at date: Date) -> [ProviderReading] {
-        guard let lastSuccess, lastSuccess <= date, !isStale(since: lastSuccess, at: date) else { return [] }
+        guard let lastSuccess, lastSuccess <= date, !isStale(since: lastSuccess, at: date) else {
+            return selectedProviders?.map { ProviderReading(name: $0) } ?? []
+        }
         let timestamp = date.timeIntervalSince1970
-        return (providers ?? []).map { source in
+        let rows = selectedProviders?.map { name in
+            providers?.first { $0.name == name } ?? ProviderReading(name: name)
+        } ?? providers ?? []
+        return rows.map { source in
             var reading = source
             let age = timestamp - (source.observedAt ?? lastSuccess.timeIntervalSince1970)
             if (source.cursorTokens != nil || source.source == "Brave") && !(0..<600).contains(age) {
@@ -368,7 +408,7 @@ extension UsageSnapshot {
     }
 
     func monthlyLabel(for name: String, at date: Date) -> String? {
-        guard let monthly, monthly.month == Self.monthKey(date),
+        guard enabledProviders?.contains(name) != false, let monthly, monthly.month == Self.monthKey(date),
               let lastSuccess, lastSuccess <= date, !isStale(since: lastSuccess, at: date) else { return nil }
         let count: Int64?
         switch name {

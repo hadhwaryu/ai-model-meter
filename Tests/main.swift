@@ -236,3 +236,29 @@ precondition(widgetAge(now.addingTimeInterval(-59), at: now) == "just now")
 precondition(widgetAge(now.addingTimeInterval(-119), at: now) == "1m ago")
 precondition(widgetAge(now.addingTimeInterval(-3739), at: now) == "1h 2m ago")
 precondition(widgetReset(now) == "Resets on " + now.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+
+var choice = UsageSnapshot(lastSuccess: now, providers: [baseline], selectedName: "Codex",
+                           pinnedName: "Codex", lastActivity: ["Codex": now],
+                           monthly: MonthlyUsage(month: UsageSnapshot.monthKey(now), codex: 100))
+var payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(choice)) as! [String: Any]
+payload["enabledProviders"] = ["Cursor", "Claude", "Cursor", "unknown"]
+choice = try JSONDecoder().decode(UsageSnapshot.self, from: JSONSerialization.data(withJSONObject: payload))
+precondition(choice.readings(at: now).map(\.name) == ["Claude", "Cursor"], "Show only selected providers, including missing rows")
+precondition(choice.focus(at: now)?.name == "Claude")
+precondition(choice.recentUse("Codex", at: now) == nil)
+precondition(choice.monthlyLabel(for: "Codex", at: now) == nil)
+choice.providers = [baseline, ProviderReading(name: "Claude", quotas: [hourly])]
+let filtered = choice.current(at: now)
+precondition(filtered.providers?.map(\.name) == ["Claude"])
+precondition(filtered.pinnedName == nil && filtered.selectedName == nil && filtered.lastActivity?["Codex"] == nil)
+let later = now.addingTimeInterval(600)
+let expiredChoice = choice.current(at: later)
+precondition(expiredChoice.readings(at: later).map(\.name) == ["Claude", "Cursor"])
+precondition(expiredChoice.readings(at: later).allSatisfy { $0.primary == nil })
+precondition(choice.readings(at: later).map(\.name) == ["Claude", "Cursor"])
+choice.enabledProviders = []
+precondition(choice.readings(at: now).isEmpty && choice.focus(at: now) == nil)
+choice.enabledProviders = ["Claude"]
+choice.quotas = [hourly]
+precondition(choice.current(at: now).focus(at: now)?.primary == hourly,
+             "Invalid disabled Codex data cannot invalidate a selected Claude reading")

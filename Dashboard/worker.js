@@ -1,5 +1,10 @@
 const host = 'local.ai_usage.grok';
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function enabled(name) {
+  const reply = await chrome.runtime.sendNativeMessage(host, {query:'providers'});
+  if (!Array.isArray(reply?.providers)) throw Error('Invalid provider settings');
+  return reply.providers.includes(name);
+}
 // Only clean up tabs created by this worker that the user never selected.
 const backgroundTabs = new Set();
 chrome.tabs.onActivated.addListener(({tabId}) => backgroundTabs.delete(tabId));
@@ -38,6 +43,12 @@ async function refresh() {
   if (busy) return;
   busy = true;
   try {
+    if (!await enabled('Cursor')) {
+      grokStatus = 'Grok disabled';
+      await chrome.action.setBadgeText({text:''});
+      await showStatus();
+      return;
+    }
     const [a,b] = await Promise.allSettled([read('cursor'), read('grok-build')]);
     const x = a.value, y = b.value;
     // The desktop report owns the displayed quota. Never mix in a different window.
@@ -64,6 +75,11 @@ async function refreshClaude() {
   if (checkingClaude) return;
   checkingClaude = true;
   try {
+    if (!await enabled('Claude')) {
+      claudeStatus = 'Claude disabled';
+      await showStatus();
+      return;
+    }
     const report = await read('claude').catch(() => null);
     const result = await chrome.runtime.sendNativeMessage(host, {
       claude: report && !report.missing ? {five_hour:report.five_hour, seven_day:report.seven_day} : {},
@@ -82,10 +98,8 @@ async function refreshClaude() {
 
 function start() {
   chrome.alarms.create('claude', {periodInMinutes:5});
-  refreshClaude();
-
   chrome.alarms.create('usage', {periodInMinutes:5});
-  return refresh();
+  return Promise.all([refreshClaude(), refresh()]);
 }
 chrome.runtime.onInstalled.addListener(start);
 chrome.runtime.onStartup.addListener(start);

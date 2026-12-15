@@ -11,6 +11,7 @@ const chrome = {
     clear:key => alarms.delete(key)},
   action: {onClicked:event(), setTitle() {}, setBadgeText({text}) { badge = text; }},
   runtime: {onInstalled:event(), onStartup:event(), async sendNativeMessage(host, sample) {
+    if (sample.query === 'providers') return {providers:['Claude','Cursor']};
     if (!sample.claude) reports.push(sample);
     return {ok: sample.used !== undefined};
   }},

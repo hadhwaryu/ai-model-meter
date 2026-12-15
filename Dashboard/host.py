@@ -15,6 +15,8 @@ def receive():
     if size > 1024:
         return {}
     payload = json.loads(sys.stdin.buffer.read(size))
+    if payload == {'query': 'providers'}:
+        return payload
     if isinstance(payload, dict) and set(payload) == {'claude','plan'}:
         if payload['plan'] not in ('Free','Pro','Max','Max 5x','Max 20x','Team','Enterprise'):
             payload.pop('plan')
@@ -56,10 +58,17 @@ if __name__ == '__main__':
         sample = receive()
     except (ValueError, struct.error, RecursionError):
         sample = {}
-    sample['observedAt'] = time.time()
+    enabled = helper['enabled_providers'](required=True)
     claude = 'claude' in sample
-    parse = helper['claude_dashboard' if claude else 'grok_reading']
-    ok = bool(parse(sample, sample['observedAt']))
-    save(helper['CLAUDE_DASHBOARD' if claude else 'GROK'], sample if ok else {})
-    response = json.dumps({'ok':ok}).encode()
+    if sample == {'query': 'providers'}:
+        reply = {'providers': enabled}
+    elif ('Claude' if claude else 'Cursor') not in enabled:
+        reply = {'ok': False}
+    else:
+        sample['observedAt'] = time.time()
+        parse = helper['claude_dashboard' if claude else 'grok_reading']
+        ok = bool(parse(sample, sample['observedAt']))
+        save(helper['CLAUDE_DASHBOARD' if claude else 'GROK'], sample if ok else {})
+        reply = {'ok': ok}
+    response = json.dumps(reply).encode()
     sys.stdout.buffer.write(struct.pack('=I',len(response)) + response)
