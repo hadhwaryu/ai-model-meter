@@ -10,7 +10,9 @@ Check Codex and Claude limits, shared Grok allowance and Grok Build token usage 
 
 *Compact Overview · Sample data rendered by the [SwiftUI preview tests](Tests/widget-preview/main.swift).*
 
-**43% left and 8.43M tokens** describe two different things. The ring shows how much of the weekly Codex allowance remains. The number below it counts tokens recorded on this Mac since the start of the UTC month. You can still see a token total when a provider has no usable limit.
+**43% left and 8.43M tokens** describe two different things. The ring shows how much of the weekly Codex allowance remains. The number below it counts tokens recorded on this Mac since local midnight. You can still see a token total when a provider has no usable limit.
+
+Open the menu bar ring to compare **Today**, **Last 7 days** (the trailing 168 hours) and **This month** (UTC) for Codex or Claude Code. Grok Build reports only the monthly count. Counts use K for thousands, M for millions and B for billions, always with two decimal places. For example, 1,234,567,890 tokens appears as **1.23B**. Counts under 1,000 stay exact.
 
 ## Install
 
@@ -57,7 +59,7 @@ Select the tools you use. The meter checks existing connections first. Click the
 
 Start with one signed-in provider. You can use the menu bar without installing the Brave extension. A plan name alone tells you nothing about the remaining allowance.
 
-| Provider | Where the ring comes from | What the monthly total covers |
+| Provider | Where the ring comes from | What the token count covers |
 | --- | --- | --- |
 | Codex | The signed-in CLI reports allowance windows and reset times. | **This Mac** includes local sessions, archives and subagents across accounts. |
 | Claude | Use the [Claude Code status line](docs/providers.md#optional-claude-code-limits) or the optional Brave dashboard. | **Code only** counts local Claude Code logs and excludes Claude web. |
@@ -95,7 +97,7 @@ The extension opens temporary background dashboard tabs every five minutes. It s
 
 <img src="docs/images/menu.png" width="264" alt="Menu showing Automatic selected and 72% of the Codex allowance left">
 
-<img src="docs/images/overview-expanded.png" width="364" alt="Expanded Overview with synthetic readings showing reset times, last activity and monthly token totals for each provider.">
+<img src="docs/images/overview-expanded.png" width="364" alt="Expanded Overview with synthetic readings showing reset times, last activity and daily Codex and Claude counts and the monthly Grok Build count.">
 
 *Expanded Overview · Sample data. Two providers show recent activity. The outline marks Codex as selected.*
 
@@ -105,7 +107,7 @@ The extension opens temporary background dashboard tabs every five minutes. It s
 | Dotted ring | No usable allowance. A missing reading is different from 0% left. |
 | Reset | Timed resets use local time. A date marked UTC is a day supplied by the dashboard. |
 | Recent | A mint background and green dot mark a usage increase detected within five minutes. Gray means idle. WidgetKit can pause the pulse. |
-| Dash in the token field | The monthly count is unavailable. |
+| Dash in the token field | The token count is unavailable. |
 
 **Pin a provider** to keep it selected even if its readings disappear. Hover over the menu bar icon to check for another low allowance. Codex keeps its weekly ring when available.
 
@@ -113,15 +115,15 @@ The extension opens temporary background dashboard tabs every five minutes. It s
 
 ## Data and privacy
 
-<img src="docs/images/architecture.svg" width="764" alt="Codex, Claude Code and Grok Build supply readings through CLI tools and optional integrations. The app combines these readings with monthly token counts from local logs, updates the menu bar and saves usage.json for the compact and expanded widgets.">
+<img src="docs/images/architecture.svg" width="764" alt="Codex, Claude Code and Grok Build supply readings through CLI tools and optional integrations. The app combines these readings with token counts from local logs, updates the menu bar and saves usage.json for the compact and expanded widgets.">
 
 The app starts the [CLI helper](check-usage.py) on launch, about every two minutes and when you click **Refresh**. It uses the CLI’s existing sign-in. The Codex plan comes from the quota response. If that response is missing, the helper checks CLI login status.
 
-The [snapshot](UsageSnapshot.swift) stores the plan type, allowance windows, daily counts, monthly totals, activity and refresh timestamps in `~/Library/Application Support/Codex Usage Monitor/usage.json`. The widget reads that file. The app restricts the folder and file to the current macOS user. It stores no sign-in credentials. The snapshot is unencrypted and visible to processes running as that user.
+The [snapshot](UsageSnapshot.swift) stores the plan type, allowance windows, daily, seven-day and monthly totals, activity and refresh timestamps in `~/Library/Application Support/Codex Usage Monitor/usage.json`. The widget reads that file. The app restricts the folder and file to the current macOS user. It stores no sign-in credentials. The snapshot is unencrypted and visible to processes running as that user.
 
 Optional integrations can also write `claude-limits.json`, `claude-dashboard.json` and `grok.json` beside the snapshot. The Claude status line cache includes a local account fingerprint. Provider tools and signed-in browser tabs may contact their services.
 
-The [monthly counter](monthly.py) reads local usage logs. The app saves your selection before requesting a widget reload. macOS schedules the redraw. Expired windows disappear at reset and quota samples age out after ten minutes.
+The [token counter](monthly.py) reads local usage logs. The app saves your selection before requesting a widget reload. macOS schedules the redraw. Expired windows disappear at reset and quota samples age out after ten minutes.
 
 **Switching Codex accounts?** Click **Refresh** after you sign out or switch. Each refresh replaces the snapshot. Missing readings clear instead of carrying over from the previous account. A failed refresh clears both readings. Until the app refreshes and macOS redraws the widget, an earlier reading may still be visible. If macOS blocks both saving and deleting the snapshot, the previous file can remain on disk. The widget stops using it after ten minutes. Remove the widget before sharing your screen if that matters.
 

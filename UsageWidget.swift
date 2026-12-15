@@ -20,6 +20,9 @@ struct UsageEntry: TimelineEntry {
         ]
         usage.monthly = MonthlyUsage(month: UsageSnapshot.monthKey(now), codex: 8_432_100,
                                      claude: 3_211_000, cursor: 70_400_000)
+        let day = Calendar.current.startOfDay(for: now).timeIntervalSince1970
+        usage.monthly?.codexWindows = TokenWindows(dayStart: day, today: 8_432_100, week: 8_432_100)
+        usage.monthly?.claudeWindows = TokenWindows(dayStart: day, today: 3_211_000, week: 3_211_000)
         usage.lastActivity = ["Codex": now.addingTimeInterval(-80), "Cursor": now.addingTimeInterval(-30),
                               "Claude": now.addingTimeInterval(-720)]
         return UsageEntry(date: now, usage: usage, preview: true)
@@ -85,6 +88,9 @@ extension UsageEntry {
                 dates.append(Date(timeIntervalSince1970: stamp).addingTimeInterval(600))
             }
             dates += provider.quotas.compactMap(\.reset)
+        }
+        if let midnight = Calendar.current.dateInterval(of: .day, for: date)?.end {
+            dates.append(midnight)
         }
         if let monthEnd = UsageSnapshot.utc.dateInterval(of: .month, for: date)?.end {
             dates.append(monthEnd)
@@ -212,7 +218,7 @@ struct ProviderRings: View {
             HStack {
                 Text(entry.preview ? "AI Model Meter · Sample" : "AI Model Meter").font(.headline)
                 Spacer(minLength: 4)
-                Text("Monthly tokens").foregroundStyle(.secondary).font(.caption)
+                Text("Tokens").foregroundStyle(.secondary).font(.caption)
             }
             let layout = expanded ? AnyLayout(VStackLayout(spacing: 7)) : AnyLayout(HStackLayout(spacing: 5))
             layout {
@@ -261,9 +267,9 @@ struct ProviderRings: View {
                 Text(recent ? "Recent" : column.quota == nil ? "No activity data" : "Idle")
             }
         }.foregroundStyle(.secondary)
-        let tokens = Text(entry.usage.monthlyLabel(for: name, at: entry.date) ?? "—")
+        let tokens = Text(entry.usage.widgetTokens(for: name, at: entry.date) ?? "—")
             .font(.system(size: metrics.tokenSize, weight: metrics.tokenWeight, design: .rounded))
-        let source = Text(entry.usage.monthlySource(for: name, at: entry.date)).foregroundStyle(.secondary)
+        let source = Text(name == "Cursor" ? "This month" : "Today").foregroundStyle(.secondary)
         if expanded {
             HStack(spacing: 10) {
                 badge(column, size: metrics.ring).frame(width: 64)
@@ -290,11 +296,12 @@ struct ProviderRings: View {
                     title
                     badge(column, size: max(30, min(metrics.ring, bounds.size.height - 70)))
                     Text(column.allowanceLabel).foregroundStyle(.secondary)
-                    HStack(spacing: 3) {
-                        tokens
+                    tokens.frame(height: 18)
+                    HStack(spacing: 4) {
+                        dot(column)
                         source
-                    }.frame(height: 18)
-                    status
+                    }.accessibilityLabel(recent ? "Recent usage" : "No recent usage")
+                    .accessibilityValue(name == "Cursor" ? "This month" : "Today")
                 }
                 .padding(.horizontal, 3)
                 .frame(width: bounds.size.width, height: bounds.size.height)
@@ -304,11 +311,11 @@ struct ProviderRings: View {
 
     private func footer(_ name: String) -> some View {
         HStack {
-            let count = entry.usage.monthlyLabel(for: name, at: entry.date) ?? "—"
+            let count = entry.usage.widgetTokens(for: name, at: entry.date) ?? "—"
             Text(count).font(.headline.monospacedDigit())
-            Text("tokens this month")
+            Text(name == "Cursor" ? "tokens this month" : "tokens today")
             Spacer(minLength: 0)
-            Text(entry.usage.monthlySource(for: name, at: entry.date)).foregroundStyle(.secondary)
+            Text(entry.usage.tokenSource(for: name)).foregroundStyle(.secondary)
         }.font(.caption)
     }
 

@@ -147,7 +147,12 @@ enum SwitchingChecks {
                 Quota(usedPercent: used, windowDurationMins: 10080, resetsAt: nil, resetDay: "Friday")
             ])
         }
-        let demo = UsageStore(fixture: UsageSnapshot(lastSuccess: Date(), providers: sample), url: url, reload: {})
+        let instant = Date()
+        let windows = TokenWindows(dayStart: Calendar.current.startOfDay(for: instant).timeIntervalSince1970,
+                                   today: 1_234_567_890, week: 2_345_678_901)
+        let totals = MonthlyUsage(month: UsageSnapshot.monthKey(instant), codex: 3_456_789_012, codexWindows: windows)
+        let demo = UsageStore(fixture: UsageSnapshot(lastSuccess: instant, providers: sample, monthly: totals),
+                              url: url, reload: {})
         let menu = ImageRenderer(content: UsageDetail(store: demo, showSettings: { _ in })
             .background(Color(white: 0.12)).environment(\.colorScheme, .dark))
         menu.scale = 2

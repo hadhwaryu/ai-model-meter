@@ -167,7 +167,7 @@ precondition(Quota(usedPercent: 69, windowDurationMins: nil, resetsAt: nil).ring
 let missing = UsageSnapshot(lastSuccess: now, providers: [cursor], pinnedName: "Claude")
 precondition(missing.focus(at: now)?.name == "Claude")
 precondition(missing.current(at: now.addingTimeInterval(610)).focus(at: now)?.name == "Claude")
-print("Usage model checks passed")
+
 
 let boundary = ISO8601DateFormatter().date(from: "2026-12-31T23:59:55Z")!
 var monthlyCheck = UsageSnapshot(lastSuccess: boundary)
@@ -262,3 +262,33 @@ choice.enabledProviders = ["Claude"]
 choice.quotas = [hourly]
 precondition(choice.current(at: now).focus(at: now)?.primary == hourly,
              "Invalid disabled Codex data cannot invalidate a selected Claude reading")
+
+let midnight = Calendar.current.startOfDay(for: now)
+var daily = UsageSnapshot(lastSuccess: midnight.addingTimeInterval(-1))
+daily.monthly = MonthlyUsage(month: UsageSnapshot.monthKey(midnight), codex: 3_456_789_012)
+let justBefore = midnight.addingTimeInterval(-1)
+precondition(daily.widgetTokens(for: "Codex", at: justBefore) == nil)
+daily.monthly?.codexWindows = TokenWindows(dayStart: Calendar.current.startOfDay(for: justBefore).timeIntervalSince1970,
+                                          today: 1_234_567_890, week: 2_345_678_901)
+precondition(daily.widgetTokens(for: "Codex", at: justBefore) == "1.23B")
+precondition(daily.widgetTokens(for: "Codex", at: midnight) == nil)
+precondition(daily.tokenRows(for: "Codex", at: midnight).map(\.value) == ["—", "2.35B", "3.46B"])
+precondition(daily.widgetTokens(for: "Claude", at: midnight) == nil)
+precondition(daily.widgetTokens(for: "Codex", at: midnight.addingTimeInterval(601)) == nil)
+precondition(monthlyCheck.tokenRows(for: "Cursor", at: boundary).map(\.value) == ["70.49M"])
+daily.enabledProviders = ["Claude"]
+precondition(daily.current(at: justBefore).monthly?.codexWindows == nil)
+precondition(daily.widgetTokens(for: "Codex", at: justBefore) == nil)
+
+for (tokens, expected): (Int64, String) in [
+    (0, "0"), (999, "999"), (1_000, "1.00K"), (125_400, "125.40K"),
+    (999_994, "999.99K"), (999_995, "1.00M"), (1_000_000, "1.00M"),
+    (22_561_881, "22.56M"), (999_995_000, "1.00B"), (2_315_760_430, "2.32B")
+] {
+    let windows = TokenWindows(dayStart: midnight.timeIntervalSince1970, today: tokens, week: tokens)
+    let totals = MonthlyUsage(month: UsageSnapshot.monthKey(midnight), claude: tokens, claudeWindows: windows)
+    let snapshot = UsageSnapshot(lastSuccess: midnight, monthly: totals)
+    precondition(snapshot.widgetTokens(for: "Claude", at: midnight) == expected)
+    precondition(snapshot.tokenRows(for: "Claude", at: midnight).map(\.value) == Array(repeating: expected, count: 3))
+}
+print("Usage model checks passed")

@@ -158,10 +158,12 @@ struct UsageSnapshot: Codable {
             result.planType = nil
             result.monthly?.codex = nil
             result.monthly?.codexLast = nil
+            result.monthly?.codexWindows = nil
         }
         if !names.contains("Claude") {
             result.monthly?.claude = nil
             result.monthly?.claudeLast = nil
+            result.monthly?.claudeWindows = nil
         }
         if !names.contains("Cursor") { result.monthly?.cursor = nil }
         return result
@@ -392,6 +394,12 @@ struct LiveUsage: Decodable {
     }
 }
 
+struct TokenWindows: Codable {
+    let dayStart: TimeInterval
+    let today: Int64
+    let week: Int64
+}
+
 struct MonthlyUsage: Codable {
     let month: String
     var codex: Int64?
@@ -399,6 +407,8 @@ struct MonthlyUsage: Codable {
     var cursor: Int64?
     var codexLast: Double?
     var claudeLast: Double?
+    var codexWindows: TokenWindows?
+    var claudeWindows: TokenWindows?
 }
 
 extension UsageSnapshot {
@@ -427,11 +437,50 @@ extension UsageSnapshot {
         default: return nil
         }
         guard let count, count >= 0 else { return nil }
-        return count.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)))
+        return Self.tokenText(count)
     }
 
-    func monthlySource(for name: String, at date: Date) -> String {
-        guard monthlyLabel(for: name, at: date) != nil else { return "Unavailable" }
+    private static func tokenText(_ count: Int64) -> String {
+        guard count >= 1_000 else { return String(count) }
+
+        // Round before choosing the final suffix so 999.995K becomes 1.00M.
+        for (unit, suffix): (Int64, String) in [(1_000, "K"), (1_000_000, "M"), (1_000_000_000, "B")] {
+            let step = unit / 100
+            let hundredths = count / step + (count % step >= step / 2 ? 1 : 0)
+            if hundredths < 100_000 || suffix == "B" {
+                return String(format: "%lld.%02lld", hundredths / 100, hundredths % 100) + suffix
+            }
+        }
+        return String(count)
+    }
+
+    private func windows(for name: String, at date: Date) -> TokenWindows? {
+        guard enabledProviders?.contains(name) != false, let lastSuccess,
+              lastSuccess <= date, !isStale(since: lastSuccess, at: date) else { return nil }
+        switch name {
+        case "Codex": return monthly?.codexWindows
+        case "Claude": return monthly?.claudeWindows
+        default: return nil
+        }
+    }
+
+    func widgetTokens(for name: String, at date: Date) -> String? {
+        if name == "Cursor" { return monthlyLabel(for: name, at: date) }
+        guard let totals = windows(for: name, at: date), totals.today >= 0,
+              totals.dayStart == Calendar.current.startOfDay(for: date).timeIntervalSince1970 else { return nil }
+        return Self.tokenText(totals.today)
+    }
+
+    func tokenRows(for name: String, at date: Date) -> [(period: String, value: String)] {
+        let month = monthlyLabel(for: name, at: date) ?? "—"
+        if name == "Cursor" { return [("This month", month)] }
+        let week = windows(for: name, at: date)?.week
+        return [("Today", widgetTokens(for: name, at: date) ?? "—"),
+                ("Last 7 days", week.flatMap { $0 >= 0 ? Self.tokenText($0) : nil } ?? "—"),
+                ("This month", month)]
+    }
+
+    func tokenSource(for name: String) -> String {
         switch name {
         case "Codex": return "This Mac"
         case "Claude": return "Code only"

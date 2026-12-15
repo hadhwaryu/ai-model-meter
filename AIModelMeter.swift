@@ -247,8 +247,8 @@ final class UsageStore: ObservableObject {
         seen.formUnion(readings.filter { $0.primary != nil }.map(\.name))
         let month = UsageSnapshot.monthKey(now)
         var totals = report.flatMap { $0.month == month ? $0 : nil } ?? MonthlyUsage(month: month)
-        if !enabled.contains("Codex") { totals.codex = nil; totals.codexLast = nil }
-        if !enabled.contains("Claude") { totals.claude = nil; totals.claudeLast = nil }
+        if !enabled.contains("Codex") { totals.codex = nil; totals.codexLast = nil; totals.codexWindows = nil }
+        if !enabled.contains("Claude") { totals.claude = nil; totals.claudeLast = nil; totals.claudeWindows = nil }
         totals.cursor = readings.first { $0.name == "Cursor" && $0.tokenMonth == month }?.cursorTokens
         usage.monthly = totals
         activity.observe(readings, at: now, monthly: totals)
@@ -262,6 +262,8 @@ final class UsageStore: ObservableObject {
         var dates = readings.flatMap { $0.quotas.compactMap(\.reset) }
         dates += readings.compactMap { $0.observedAt.map { Date(timeIntervalSince1970: $0 + 600) } }
         dates += activity.latest.values.map { $0.addingTimeInterval(300) }
+        if let midnight = Calendar.current.dateInterval(of: .day, for: now)?.end { dates.append(midnight) }
+        if let monthEnd = UsageSnapshot.utc.dateInterval(of: .month, for: now)?.end { dates.append(monthEnd) }
         if let checked = usage.lastSuccess { dates.append(checked.addingTimeInterval(600)) }
         guard let next = dates.filter({ $0 > now }).min() else { return }
         expiry = Task { [weak self] in
@@ -463,7 +465,7 @@ struct MeterSettings: View {
             VStack(alignment: .leading, spacing: 14) {
                 Button("Providers…") { editingProviders = true }
                 Toggle("Show recent usage in menu", isOn: $showRecent)
-                Text("Green means recent usage within five minutes. Monthly totals use UTC. A dash means the count is unavailable."
+                Text("Green means recent usage within five minutes. Today starts at local midnight. Last 7 days covers 168 hours. Monthly totals use UTC. A dash means the count is unavailable."
                      + (store.enabled.contains("Codex") ? " Codex includes local subagents." : "")
                      + (store.enabled.contains("Claude") ? " Claude Code excludes web chats." : ""))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -510,6 +512,23 @@ struct UsageDetail: View {
                     else if let last { Text("Used \(last, style: .relative) ago") }
                     else { Text("No recent usage detected") }
                 }.foregroundStyle(.secondary).font(.caption)
+            }
+            if store.enabled.contains(current.name) {
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Tokens").fontWeight(.semibold)
+                        Spacer()
+                        Text(store.usage.tokenSource(for: current.name)).foregroundStyle(.secondary).font(.caption)
+                    }
+                    ForEach(store.usage.tokenRows(for: current.name, at: store.now), id: \.period) { row in
+                        HStack {
+                            Text(row.period).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(row.value).monospacedDigit()
+                        }.accessibilityElement(children: .combine)
+                    }
+                }.font(.callout)
             }
             if store.enabled.count > 1 {
                 Divider()
