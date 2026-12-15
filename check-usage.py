@@ -541,7 +541,7 @@ if __name__ == "__main__":
     for row in result["providers"]:
         if row.get("quotas"):
             issues.pop(row["name"], None)
-        elif row.get("dashboardUnavailable"):
+        elif row.get("dashboardUnavailable") and issues.get(row["name"]) != "signedOut":
             issues[row["name"]] = "dashboard"
     if issues:
         result["issues"] = issues
