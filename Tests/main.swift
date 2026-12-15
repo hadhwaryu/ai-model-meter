@@ -224,3 +224,11 @@ recoveredLogs.observe([increased], at: boundary, monthly: oldLogs)
 precondition(recoveredLogs.latest["Codex"] == boundary, "Recovered older logs must not mask a fresh increase")
 precondition(ProviderReading(name: "Cursor", cursorTokens: 15, cliPlan: "Pro").displayName == "Grok Build")
 precondition(ProviderReading(name: "Cursor", plan: "Super", cursorTokens: 15, cliPlan: "Pro").displayName == "Grok Build (Super)")
+
+var sharedOnly = ActivityHistory()
+for used in [6, 7] {
+    let shared = Quota(usedPercent: used, windowDurationMins: 10080, resetsAt: nil, meter: "Grok shared")
+    sharedOnly.observe([ProviderReading(name: "Cursor", quotas: [shared], source: "WebKit")],
+                       at: boundary.addingTimeInterval(Double(used)))
+}
+precondition(sharedOnly.latest["Cursor"] == nil, "Shared Grok movement is not desktop activity")
